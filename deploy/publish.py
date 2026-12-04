@@ -4,12 +4,28 @@ import fcntl
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 from urllib.request import Request, urlopen
+
+
+def homepage_mismatch(html):
+    welcome = b'<title>welcome to nginx!</title>' in html.lower()
+    message = 'Nginx returned its welcome page' if welcome else 'The web server returned a different index.html'
+    # nginx -T may include private configuration. Report only the two site-specific checks.
+    try:
+        config = subprocess.run(['nginx', '-T'], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return f'{message}. Could not inspect the Nginx configuration.'
+    if config.returncode != 0:
+        return f'{message}. nginx -T failed for the deployment account.'
+    host = bool(re.search(r'^\s*server_name\s+[^;#]*?(?<!\S)38\.175\.207\.19(?=[\s;])', config.stdout, re.M))
+    root = bool(re.search(r'^\s*root\s+/var/www/guanlan_web/current/?\s*;', config.stdout, re.M))
+    return f'{message}. nginx -T contains the Guanlan server_name: {host}, site root: {root}.'
 
 
 def publish(root, archive, expected_digest, url):
@@ -41,8 +57,9 @@ def publish(root, archive, expected_digest, url):
             try:
                 request = Request(url, headers={'Host': '38.175.207.19'})
                 with urlopen(request, timeout=10) as response:
-                    if response.read(len(index) + 1) != index:
-                        raise RuntimeError('The web server returned a different index.html')
+                    homepage = response.read(max(len(index) + 1, 4096))
+                    if homepage != index:
+                        raise RuntimeError(homepage_mismatch(homepage))
             except BaseException:
                 if previous is None:
                     current.unlink()
