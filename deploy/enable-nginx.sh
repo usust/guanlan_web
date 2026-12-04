@@ -38,3 +38,25 @@ else
     if [ "$created" = true ]; then rm -f "$target"; fi
     exit 1
 fi
+
+# First-time setup diagnostics for the public HTTP check. Limit output to this service.
+if command -v ss >/dev/null; then
+    ss -H -ltn 'sport = :80' | awk '{ print "HTTP listener:", $4 }'
+fi
+if command -v ip >/dev/null; then
+    if ip -o -4 addr show | grep -Fq ' 38.175.207.19/'; then
+        echo 'Public IPv4 is assigned to the server.'
+    else
+        echo 'Public IPv4 is not assigned to a server interface.'
+    fi
+fi
+printf '%s\n' "${SSH_CONNECTION:-}" | awk 'NF == 4 {print "Server-side SSH port:", $4}'
+if command -v ufw >/dev/null; then
+    LC_ALL=C ufw status | awk '/^Status:/ || /^80(\/tcp)?[[:space:]]/ {print "ufw:", $0}'
+fi
+if command -v iptables >/dev/null; then
+    iptables -S INPUT | awk '/^-P INPUT/ {print "IPv4 input policy:", $3} /--dport 80 / && / -j (ACCEPT|DROP|REJECT)/ {print "HTTP rule target:", $NF}'
+fi
+if command -v nft >/dev/null; then
+    nft list ruleset | awk '/hook input / && /policy / {print "nft input policy:", $(NF-1), $NF} /tcp dport 80 / && /(accept|drop|reject)/ {print "nft HTTP rule verdict:", $NF}'
+fi
