@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+: "${DEPLOY_USER:?Set the GitHub Actions variable DEPLOY_USER to the server login}"
+[[ -s dist/index.html ]] || { echo 'Run npm run build first.' >&2; exit 1; }
+umask 077
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+options=(-p 7301 -l "$DEPLOY_USER" -o ConnectTimeout=15 -o StrictHostKeyChecking=yes
+         -o "UserKnownHostsFile=$PWD/deploy/known_hosts" -o GlobalKnownHostsFile=/dev/null)
+if [[ -n ${DEPLOY_SSH_KEY:-} ]]; then
+  printf '%s\n' "$DEPLOY_SSH_KEY" > "$work/key"
+  unset DEPLOY_SSH_KEY DEPLOY_PASSWORD
+  options+=(-i "$work/key" -o IdentitiesOnly=yes -o BatchMode=yes)
+elif [[ -n ${DEPLOY_PASSWORD:-} ]]; then
+  printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$DEPLOY_PASSWORD"' > "$work/askpass"
+  chmod 700 "$work/askpass"
+  export SSH_ASKPASS="$work/askpass" SSH_ASKPASS_REQUIRE=force
+  options+=(-o PreferredAuthentications=password -o NumberOfPasswordPrompts=1)
+else
+  echo 'Set DEPLOY_SSH_KEY or DEPLOY_PASSWORD in GitHub Actions secrets.' >&2
+  exit 1
+fi
+
+tar -czf "$work/site.tar.gz" -C dist .
+checksum=$(shasum -a 256 "$work/site.tar.gz" | cut -d ' ' -f 1)
+# SSH carries the installer as the command and the checked archive on stdin.
+program=$(python3 -c 'import shlex, sys; print(shlex.quote(sys.stdin.read()))' < deploy/publish.py)
+ssh "${options[@]}" 38.175.207.19 "python3 -c $program $checksum" < "$work/site.tar.gz"

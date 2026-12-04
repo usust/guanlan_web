@@ -1,1 +1,33 @@
-# guanlan_web
+# 观澜前端
+
+Vue 3 管理与竞赛界面。使用 Node.js 22.12 及以上版本。在仓库根目录执行 `npm ci` 和 `npm run dev` 启动开发服务。`npm test` 运行测试，`npm run build` 检查 TypeScript 类型并生成 `dist/`。
+
+## 自动部署
+
+推送到 `main` 后，GitHub Actions 运行测试和生产构建，再通过 SSH `38.175.207.19:7301` 上传构建产物。服务器在独立目录解包并校验传输完整性，原子切换 `/var/www/guanlan_web/current`，然后通过本机 Nginx 请求首页、逐字节比对本次构建。首页校验失败时恢复此前版本。发布时清理超过七天的旧版本，并保留当前和上一个版本。
+
+### 首次配置服务器
+
+在目标 Linux 服务器上准备 Nginx、Python 3 和 tar。下例适用于 Debian 或 Ubuntu 的 Nginx 布局，在仓库根目录执行。将 `DEPLOY_USER` 改为实际 SSH 登录账号。
+
+```bash
+DEPLOY_USER=deploy
+sudo install -d -m 0755 -o "$DEPLOY_USER" /var/www/guanlan_web
+sudo install -m 0644 deploy/nginx.conf /etc/nginx/sites-available/guanlan_web
+sudo ln -s /etc/nginx/sites-available/guanlan_web /etc/nginx/sites-enabled/guanlan_web
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+已有对应 IP 的虚拟主机时，将 `deploy/nginx.conf` 中的站点根目录、SPA 路由和 `/api/` 代理合并到现有配置。样例对外提供 HTTP 80，将 `/api/` 转发至 `127.0.0.1:8080` 的观澜后端。后端使用其他地址时，调整 `proxy_pass`。
+
+### 配置 GitHub Actions
+
+在仓库的 **Settings → Secrets and variables → Actions** 添加下列配置。
+
+| 类型 | 名称 | 值 |
+| --- | --- | --- |
+| Variable | `DEPLOY_USER` | 对 `/var/www/guanlan_web` 有写权限的 SSH 账号 |
+| Secret | `DEPLOY_SSH_KEY` | 专用无口令部署私钥，对应公钥已加入服务器账号的 `authorized_keys` |
+| Secret | `DEPLOY_PASSWORD` | 使用密码登录时填写该账号的密码；配置部署私钥时可留空 |
+
+首次配置后，在 **Actions → Deploy Guanlan Web → Run workflow** 选择 `main` 立即发布。之后每次推送到 `main` 自动触发。仓库内的 `deploy/known_hosts` 固定了服务器的 Ed25519 主机公钥，服务器更换主机密钥后需先核对并更新此文件。
