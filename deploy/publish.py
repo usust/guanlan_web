@@ -84,4 +84,4 @@ if __name__ == '__main__':
     site_root = Path('/var/www/guanlan_web')
     with (site_root / '.publish.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        publish(site_root, sys.stdin.buffer, sys.argv[1], 'http://127.0.0.1/')
+        publish(site_root, sys.stdin.buffer, sys.argv[1], f'http://127.0.0.1:{int(sys.argv[2])}/')

@@ -12,37 +12,52 @@ else
     exit 1
 fi
 
-candidate=$(mktemp "$(dirname "$target")/.guanlan_web.XXXXXX")
-trap 'rm -f "$candidate"' EXIT
+work=$(mktemp -d "$(dirname "$target")/.guanlan_web.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+candidate=$work/site
 cat > "$candidate"
+chmod 0644 "$candidate"
 
 created=false
-if [ -e "$target" ] || [ -L "$target" ]; then
-    if ! cmp -s "$candidate" "$target"; then
-        echo "Existing $target differs from deploy/nginx.conf. Leaving it in place." >&2
+if ! cmp -s "$candidate" "$target"; then
+    listeners=$(ss -H -ltn "sport = :$port")
+    if [ -n "$listeners" ]; then
+        echo "TCP $port already has a listener. Cannot move Guanlan there." >&2
         exit 1
     fi
-else
-    if printf '%s\n' "$config" | grep -Eq '^[[:space:]]*server_name[[:space:]]+([^;#]*[[:space:]])?38\.175\.207\.19[[:space:];]'; then
-        echo 'An existing virtual host already serves this IP. Check its configuration first.' >&2
-        exit 1
+    if [ -e "$target" ] || [ -L "$target" ]; then
+        # Only replace our own regular file, and only when the listen port changed.
+        sed -E "s/^    listen [0-9]+;/    listen $port;/" "$target" > "$work/normalized"
+        if [ -L "$target" ] || ! cmp -s "$work/normalized" "$candidate"; then
+            echo "Existing $target contains local changes. Leaving it in place." >&2
+            exit 1
+        fi
+        cp -p "$target" "$work/previous"
+        mv "$candidate" "$target"
+    else
+        ln "$candidate" "$target"
+        created=true
     fi
-    chmod 0644 "$candidate"
-    ln "$candidate" "$target"
-    created=true
 fi
 
-if nginx -t && nginx -s reload; then
-    echo "Enabled Guanlan site at $target"
-else
+reload_site() {
+    nginx -t && nginx -s reload || return 1
+    for attempt in 1 2 3 4 5; do
+        if ss -H -ltn "sport = :$port" | grep -q .; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
+
+if ! reload_site; then
+    if [ -f "$work/previous" ]; then mv "$work/previous" "$target"; fi
     if [ "$created" = true ]; then rm -f "$target"; fi
+    nginx -t && nginx -s reload
     exit 1
 fi
 
-# First-time setup diagnostics for the public HTTP check. Limit output to this service.
-if command -v ss >/dev/null; then
-    ss -H -ltn 'sport = :80' | awk '{ print "HTTP listener:", $4 }'
-fi
+echo "Enabled Guanlan site at $target on TCP $port"
+ss -H -ltn "sport = :$port" | awk '{ print "HTTP listener:", $4 }'
 if command -v ip >/dev/null; then
     if ip -o -4 addr show | grep -Fq ' 38.175.207.19/'; then
         echo 'Public IPv4 is assigned to the server.'
@@ -52,11 +67,11 @@ if command -v ip >/dev/null; then
 fi
 printf '%s\n' "${SSH_CONNECTION:-}" | awk 'NF == 4 {print "Server-side SSH port:", $4}'
 if command -v ufw >/dev/null; then
-    LC_ALL=C ufw status | awk '/^Status:/ || /^80(\/tcp)?[[:space:]]/ {print "ufw:", $0}'
+    LC_ALL=C ufw status | awk -v port="$port" '/^Status:/ || $1 == port || $1 == port "/tcp" {print "ufw:", $0}'
 fi
 if command -v iptables >/dev/null; then
-    iptables -S INPUT | awk '/^-P INPUT/ {print "IPv4 input policy:", $3} /--dport 80 / && / -j (ACCEPT|DROP|REJECT)/ {print "HTTP rule target:", $NF}'
+    iptables -S INPUT | awk -v port="$port" '/^-P INPUT/ {print "IPv4 input policy:", $3} index($0, "--dport " port " ") && / -j (ACCEPT|DROP|REJECT)/ {print "HTTP rule target:", $NF}'
 fi
 if command -v nft >/dev/null; then
-    nft list ruleset | awk '/hook input / && /policy / {print "nft input policy:", $(NF-1), $NF} /tcp dport 80 / && /(accept|drop|reject)/ {print "nft HTTP rule verdict:", $NF}'
+    nft list ruleset | awk -v port="$port" '/hook input / && /policy / {print "nft input policy:", $(NF-1), $NF} index($0, "tcp dport " port " ") && /(accept|drop|reject)/ {print "nft HTTP rule verdict:", $NF}'
 fi

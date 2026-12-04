@@ -23,7 +23,7 @@ DEPLOY_USER=deploy
 sudo install -d -m 0755 -o "$DEPLOY_USER" /var/www/guanlan_web
 ```
 
-部署账号有权限写入 Nginx 配置目录并重载服务时，在 **Actions → Deploy Guanlan Web → Run workflow** 选择 `main`，勾选「首次部署时启用观澜 Nginx 站点」。工作流从当前 Nginx 配置确定站点目录，安装 `deploy/nginx.conf` 后执行 `nginx -t` 和重载。后续推送自动发布。每次发布都会从 GitHub 运行器经公网比对首页和入口 JS、CSS。
+部署账号有权限写入 Nginx 配置目录并重载服务时，在 **Actions → Deploy Guanlan Web → Run workflow** 选择 `main`，勾选「启用或更新观澜 Nginx 站点」。工作流从当前 Nginx 配置确定站点目录，安装 `deploy/nginx.conf` 后执行 `nginx -t` 和重载。后续推送自动发布。更换端口时修改 `deploy/nginx.conf` 的 `listen`，再手动运行一次并勾选同一选项；本机与公网校验会从这个配置读取端口。每次发布都会从 GitHub 运行器经公网比对首页和入口 JS、CSS。
 
 如由服务器管理员手动配置站点，在服务器的仓库根目录执行：
 
@@ -33,7 +33,7 @@ sudo ln -s /etc/nginx/sites-available/guanlan_web /etc/nginx/sites-enabled/guanl
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-已有对应 IP 的虚拟主机时，将 `deploy/nginx.conf` 中的站点根目录、SPA 路由和 `/api/` 代理合并到现有配置。样例对外提供 HTTP 80，将 `/api/` 转发至 `127.0.0.1:8080` 的观澜后端。后端使用其他地址时，调整 `proxy_pass`。
+已有对应 IP 的虚拟主机时，将 `deploy/nginx.conf` 中的站点根目录、SPA 路由和 `/api/` 代理合并到现有配置。前端通过 `http://38.175.207.19:8081/` 提供服务，将 `/api/` 转发至 `127.0.0.1:8080` 的观澜后端。后端使用其他地址时，调整 `proxy_pass`。
 
 ### 配置 GitHub Actions
 
