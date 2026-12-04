@@ -20,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: main
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -28,19 +29,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - name: Check current main revision
-        id: revision
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [[ "$head" == "$GITHUB_SHA" ]]; then
-            echo 'current=true' >> "$GITHUB_OUTPUT"
-          else
-            echo "A newer revision of main is queued for deployment." >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Publish and verify site
-        if: steps.revision.outputs.current == 'true'
+      - name: Deploy
         env:
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

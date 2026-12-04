@@ -2,7 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-: "${DEPLOY_USER:?Set the GitHub Actions variable DEPLOY_USER to the server login}"
+DEPLOY_USER=${1:-${DEPLOY_USER:-}}
+: "${DEPLOY_USER:?Pass the SSH username with npm run deploy -- USER or set DEPLOY_USER}"
 [[ -s dist/index.html ]] || { echo 'Run npm run build first.' >&2; exit 1; }
 umask 077
 work=$(mktemp -d)
@@ -19,12 +20,12 @@ elif [[ -n ${DEPLOY_PASSWORD:-} ]]; then
   chmod 700 "$work/askpass"
   export SSH_ASKPASS="$work/askpass" SSH_ASKPASS_REQUIRE=force
   options+=(-o PreferredAuthentications=password -o NumberOfPasswordPrompts=1)
-else
+elif [[ ${GITHUB_ACTIONS:-} == true ]]; then
   echo 'Set DEPLOY_SSH_KEY or DEPLOY_PASSWORD in GitHub Actions secrets.' >&2
   exit 1
 fi
 
-tar -czf "$work/site.tar.gz" -C dist .
+COPYFILE_DISABLE=1 tar -czf "$work/site.tar.gz" -C dist .
 checksum=$(shasum -a 256 "$work/site.tar.gz" | cut -d ' ' -f 1)
 # SSH carries the installer as the command and the checked archive on stdin.
 program=$(python3 -c 'import shlex, sys; print(shlex.quote(sys.stdin.read()))' < deploy/publish.py)

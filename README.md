@@ -2,6 +2,14 @@
 
 Vue 3 管理与竞赛界面。使用 Node.js 22.12 及以上版本。在仓库根目录执行 `npm ci` 和 `npm run dev` 启动开发服务。`npm test` 运行测试，`npm run build` 检查 TypeScript 类型并生成 `dist/`。
 
+## 一条命令发布
+
+首次运行 `npm ci` 安装依赖。将下面的 `deploy` 用户名替换为服务器 SSH 账号，命令会自动构建、上传并验证首页。本地使用已有 SSH 密钥，也可以按 SSH 提示输入密码。
+
+```bash
+npm run deploy -- deploy
+```
+
 ## 自动部署
 
 推送到 `main` 后，GitHub Actions 运行测试和生产构建，再通过 SSH `38.175.207.19:7301` 上传构建产物。服务器在独立目录解包并校验传输完整性，原子切换 `/var/www/guanlan_web/current`，然后通过本机 Nginx 请求首页、逐字节比对本次构建。首页校验失败时恢复此前版本。发布时清理超过七天的旧版本，并保留当前和上一个版本。
