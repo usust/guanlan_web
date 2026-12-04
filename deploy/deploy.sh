@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+check_ingress=false
+if [[ ${1:-} == --check-ingress ]]; then check_ingress=true; shift; fi
 DEPLOY_USER=${1:-${DEPLOY_USER:-}}
 : "${DEPLOY_USER:?Pass the SSH username with npm run deploy -- USER or set DEPLOY_USER}"
 [[ -s dist/index.html ]] || { echo 'Run npm run build first.' >&2; exit 1; }
@@ -23,6 +25,19 @@ elif [[ -n ${DEPLOY_PASSWORD:-} ]]; then
 elif [[ ${GITHUB_ACTIONS:-} == true ]]; then
   echo 'Set DEPLOY_SSH_KEY or DEPLOY_PASSWORD in GitHub Actions secrets.' >&2
   exit 1
+fi
+
+if [[ $check_ingress == true ]]; then
+  ssh "${options[@]}" 38.175.207.19 'python3 - "$SSH_CONNECTION"' < deploy/check-ingress.py > "$work/ingress" &
+  observer=$!
+  for ((i=0; i<60; i++)); do
+    if grep -q 'Observer ready' "$work/ingress" || ! kill -0 "$observer" 2>/dev/null; then break; fi
+    sleep 0.5
+  done
+  curl --noproxy '*' --silent --show-error --connect-timeout 5 --max-time 7 -o /dev/null http://38.175.207.19/ || true
+  wait "$observer"
+  cat "$work/ingress"
+  exit 0
 fi
 
 if [[ ${ENABLE_NGINX:-false} == true ]]; then

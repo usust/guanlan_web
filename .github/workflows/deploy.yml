@@ -64,6 +64,14 @@ jobs:
         # 最后通过服务器本机的 Nginx 请求首页，与新版本的 index.html 逐字节比对。
         # 校验失败时恢复上一个版本。首次发布没有旧版本时，撤销本次切换并报告失败。
         run: bash deploy/deploy.sh
+      # 首次配置时观察本次运行器发往公网 80 端口的握手，辅助区分上游和主机侧问题。
+      - name: Check port 80 ingress
+        if: inputs.enable_nginx
+        env:
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
+        run: bash deploy/deploy.sh --check-ingress
       # 从运行器经公网读取首页和入口 JS、CSS，逐一比对本次构建。
       - name: Verify public frontend
         run: |
