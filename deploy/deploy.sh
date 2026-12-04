@@ -25,6 +25,10 @@ elif [[ ${GITHUB_ACTIONS:-} == true ]]; then
   exit 1
 fi
 
+if [[ ${ENABLE_NGINX:-false} == true ]]; then
+  ssh "${options[@]}" 38.175.207.19 "$(cat deploy/enable-nginx.sh)" < deploy/nginx.conf
+fi
+
 COPYFILE_DISABLE=1 tar -czf "$work/site.tar.gz" -C dist .
 checksum=$(shasum -a 256 "$work/site.tar.gz" | cut -d ' ' -f 1)
 # SSH carries the installer as the command and the checked archive on stdin.

@@ -21,6 +21,13 @@ npm run deploy -- deploy
 ```bash
 DEPLOY_USER=deploy
 sudo install -d -m 0755 -o "$DEPLOY_USER" /var/www/guanlan_web
+```
+
+部署账号有权限写入 Nginx 配置目录并重载服务时，在 **Actions → Deploy Guanlan Web → Run workflow** 选择 `main`，勾选「首次部署时启用观澜 Nginx 站点」。工作流从当前 Nginx 配置确定站点目录，安装 `deploy/nginx.conf` 后执行 `nginx -t` 和重载。后续推送自动发布。每次发布都会从 GitHub 运行器经公网比对首页和入口 JS、CSS。
+
+如由服务器管理员手动配置站点，在服务器的仓库根目录执行：
+
+```bash
 sudo install -m 0644 deploy/nginx.conf /etc/nginx/sites-available/guanlan_web
 sudo ln -s /etc/nginx/sites-available/guanlan_web /etc/nginx/sites-enabled/guanlan_web
 sudo nginx -t && sudo systemctl reload nginx

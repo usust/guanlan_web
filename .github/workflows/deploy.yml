@@ -8,6 +8,11 @@ on:
   # 配好服务器凭据后，可以在 Actions → Deploy Guanlan Web → Run workflow
   # 选择 main 手动发布，无需再创建一次提交。
   workflow_dispatch:
+    inputs:
+      enable_nginx:
+        description: 首次部署时启用观澜 Nginx 站点（需要服务器配置目录的写权限）
+        type: boolean
+        default: false
 
 permissions:
   # GITHUB_TOKEN 只需读取仓库代码。登录生产服务器所用的 SSH 凭据在最后一步单独提供。
@@ -46,6 +51,7 @@ jobs:
       - run: npm run build
       - name: Deploy
         env:
+          ENABLE_NGINX: ${{ inputs.enable_nginx && 'true' || 'false' }}
           # 在仓库 Settings → Secrets and variables → Actions 的 Variables 中填写登录用户名。
           # 该账号需要对服务器上的 /var/www/guanlan_web 有写权限。
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
@@ -58,3 +64,14 @@ jobs:
         # 最后通过服务器本机的 Nginx 请求首页，与新版本的 index.html 逐字节比对。
         # 校验失败时恢复上一个版本。首次发布没有旧版本时，撤销本次切换并报告失败。
         run: bash deploy/deploy.sh
+      # 从运行器经公网读取首页和入口 JS、CSS，逐一比对本次构建。
+      - name: Verify public frontend
+        run: |
+          set -euo pipefail
+          verify() {
+            curl --noproxy '*' --fail --silent --show-error --connect-timeout 5 --max-time 20 --retry 2 \
+              "http://38.175.207.19/$1" -o "$RUNNER_TEMP/public-file"
+            cmp "dist/${1:-index.html}" "$RUNNER_TEMP/public-file"
+          }
+          verify ''
+          for file in dist/assets/index-*.js dist/assets/index-*.css; do verify "${file#dist/}"; done
