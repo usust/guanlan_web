@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { uploadPackageResumable, formatUploadBytes, formatUploadTime, type UploadProgress } from '../src/packageUpload'
 import { ApiError, request, sendPackageChunk } from '../src/api'
+import { catalogApi, type QuestionResource } from '../src/questionResources'
 
 vi.mock('../src/api', async importOriginal => {
   const original = await importOriginal<typeof import('../src/api')>()
@@ -97,6 +98,28 @@ describe('resumable TAR upload', () => {
     expect(await pending).toEqual(result)
     expect(send).not.toHaveBeenCalled()
     expect(req.mock.calls[2]?.[0]).toBe('/admin/package-uploads/complete/complete?retry=1')
+  })
+
+  it('resumes an instance ZIP for the selected resource revision after a lost chunk acknowledgement', async () => {
+    vi.useFakeTimers()
+    const resource = { id: 'api-security', version: 7 } as QuestionResource
+    const zip = new File([data], 'instance.zip', { lastModified: 1 })
+    const base = '/admin/instance-uploads/api-security/7'
+    const first = { size: 3, sha256: await sha(data.slice(0, 3)) }
+    const last = { size: 3, sha256: await sha(data.slice(3)) }
+    const session = { id: 'resumed', size: 6, offset: 3, chunk_size: 3, chunks: [first] }
+    const receipt = { id: 'created-instance', warnings: [] }
+    req.mockResolvedValueOnce(session)
+      .mockResolvedValueOnce({ ...session, offset: 6, chunks: [first, last] })
+      .mockResolvedValueOnce({ state: 'done', result: receipt })
+    send.mockRejectedValueOnce(new ApiError('offline', 0, 'NETWORK_ERROR'))
+    const pending = catalogApi.instantiate(resource, zip, 'admin', new AbortController().signal, () => {})
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    await vi.runAllTimersAsync()
+    expect(await pending).toEqual(receipt)
+    expect(req.mock.calls.map(([path]) => path)).toEqual([base, `${base}/resumed`, `${base}/resumed/complete?retry=1`])
+    expect(send.mock.calls[0]?.[1]).toBe(3)
+    expect(send).toHaveBeenCalledTimes(1)
   })
 
   it('formats large sizes and remaining time', () => {

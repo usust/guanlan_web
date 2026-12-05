@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { useAuthStore } from '../stores/auth'
+import { formatUploadBytes, type UploadProgress } from '../packageUpload'
 import { errorMessage } from '../api'
 import { catalogApi, formatResourceRevision, type QuestionResource } from '../questionResources'
 
@@ -17,8 +19,13 @@ const busy = ref(false)
 const error = ref('')
 const createdId = ref('')
 const warnings = ref<string[]>([])
-const progress = ref(0)
-const requestKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
+const auth = useAuthStore()
+const progress = ref<UploadProgress>()
+const paused = ref(false)
+let controller: AbortController | undefined
+const percentage = computed(() => progress.value ? Math.floor(100 * progress.value.loaded / progress.value.total) : 0)
+const phaseLabels = { preparing: '正在识别文件', checking: '正在核对已上传分片', uploading: '正在上传', validating: '正在校验文件并创建实例…' }
+onUnmounted(() => controller?.abort())
 
 async function loadResources() {
   loading.value = true
@@ -30,6 +37,8 @@ async function loadResources() {
 onMounted(() => { if (!props.resource) void loadResources() })
 
 function chooseFile(event: Event) {
+  progress.value = undefined
+  paused.value = false
   file.value = (event.target as HTMLInputElement).files?.[0]
   error.value = ''
 }
@@ -42,17 +51,22 @@ async function create() {
   if (!selected.value || !file.value || busy.value || createdId.value) return
   if (!file.value.size || !/\.zip$/i.test(file.value.name)) { error.value = '请选择非空的 ZIP 文件'; return }
   error.value = ''
-  progress.value = 0
+  paused.value = false
+  const current = new AbortController()
+  controller = current
   busy.value = true
   try {
-    const result = await catalogApi.instantiate(selected.value, file.value, requestKey, (loaded, total) => { progress.value = Math.floor(100 * loaded / total) })
+    const result = await catalogApi.instantiate(selected.value, file.value, String(auth.user?.id), current.signal, value => { progress.value = value })
+    if (current.signal.aborted) return
     createdId.value = result.id
-    warnings.value = result.warnings
+    warnings.value = result.warnings ?? []
     emit('created')
     ElMessage.success('赛题实例已创建')
     if (!warnings.value.length) await openInstance()
-  } catch (e) { error.value = errorMessage(e) }
-  finally { busy.value = false }
+  } catch (e) {
+    paused.value = current.signal.aborted
+    if (!paused.value) error.value = errorMessage(e)
+  } finally { busy.value = false; controller = undefined }
 }
 </script>
 <template>
@@ -66,14 +80,20 @@ async function create() {
         <small v-if="selected" class="revision muted">{{ formatResourceRevision(selected.version, selected.version_label) }}</small>
       </el-form-item>
       <el-form-item label="赛题 ZIP" required><input type="file" aria-label="赛题 ZIP" accept=".zip,application/zip" :disabled="busy" @change="chooseFile" /></el-form-item>
-      <p v-if="busy" role="status">{{ progress < 100 ? `正在上传 ${progress}%` : '正在校验文件并创建实例…' }}</p>
+      <div v-if="progress" role="status">
+        <p>{{ paused ? '已暂停' : busy ? phaseLabels[progress.phase] : '上次操作未完成' }}</p>
+        <el-progress :percentage="percentage" />
+        <small>{{ formatUploadBytes(progress.loaded) }} / {{ formatUploadBytes(progress.total) }}</small>
+        <p v-if="!busy">点击“继续创建”可从断点恢复。刷新页面后，请重新选择同一 ZIP。</p>
+      </div>
     </el-form>
     <ul v-if="warnings.length"><li v-for="warning in warnings" :key="warning">{{ warning }}</li></ul>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <template #footer>
+      <el-button v-if="busy && progress?.phase !== 'validating'" @click="controller?.abort()">暂停上传</el-button>
       <el-button :disabled="busy" @click="close">{{ createdId ? '关闭' : '取消' }}</el-button>
       <el-button v-if="createdId" type="primary" @click="openInstance">打开实例</el-button>
-      <el-button v-else type="primary" :loading="busy" :disabled="!selected || !file || busy" @click="create">创建实例</el-button>
+      <el-button v-else type="primary" :loading="busy" :disabled="!selected || !file || busy" @click="create">{{ progress && !busy ? '继续创建' : '创建实例' }}</el-button>
     </template>
   </el-dialog>
 </template>

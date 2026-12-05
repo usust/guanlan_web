@@ -101,8 +101,14 @@ export async function uploadFileResumable<T>(file: File, owner: string, signal: 
       if (!(error instanceof ApiError) || ![0, 409, 429, 500, 502, 503, 504].includes(error.status) || ++failures > 3) throw error
       // A response can be lost after commit; always ask the server before retrying.
       await waitForRetry(failures * 1000, signal)
-      session = await request<PackageUploadSession<T>>(`${basePath}/${encodeURIComponent(session.id)}`, { signal })
-      if (session.offset !== start && session.offset !== start + chunk.size) throw new Error('上传位置已变化，请重新选择文件继续上传')
+      const synced: PackageUploadSession<T> = await request<PackageUploadSession<T>>(`${basePath}/${encodeURIComponent(session.id)}`, { signal })
+      if (synced.offset !== start) {
+        const last = synced.chunks.at(-1)
+        if (synced.offset !== start + chunk.size || last?.size !== chunk.size || last.sha256 !== sha256) {
+          throw new Error('上传位置或内容已变化，请重新选择文件继续上传')
+        }
+      }
+      session = synced
     }
   }
   emit('validating', file.size)

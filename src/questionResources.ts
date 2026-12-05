@@ -1,4 +1,5 @@
 import { request } from './api'
+import { uploadFileResumable, type UploadProgress } from './packageUpload'
 
 export interface ResourceProblem {
   id: string
@@ -156,10 +157,9 @@ export interface ManifestDifficulty {
 }
 
 export const catalogApi = {
-  instantiate: (item: QuestionResource, file: File, key: string, onUploadProgress: (loaded: number, total: number) => void) =>
-    request<{ id: string; warnings: string[] }>(`${resources}/${encodeURIComponent(item.id)}/instances?version=${item.version}`, {
-      method: 'POST', body: file, headers: { 'Content-Type': 'application/zip', 'Idempotency-Key': key }, onUploadProgress,
-    }),
+  instantiate: (item: QuestionResource, file: File, owner: string, signal: AbortSignal, progress: (value: UploadProgress) => void) =>
+    uploadFileResumable<{ id: string; warnings: string[] }>(file, owner, signal, progress,
+      `/admin/instance-uploads/${encodeURIComponent(item.id)}/${item.version}`),
   manifestDifficulties: () => request<{ items: ManifestDifficulty[] }>(`${resources}/manifest-difficulties`),
   previewManifest: (file: File, id = '', signal?: AbortSignal) => request<ManifestPreview>(
     `${resources}${id ? `/${encodeURIComponent(id)}` : ''}/manifest-preview`,
