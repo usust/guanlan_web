@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '../stores/auth'
-import { formatUploadBytes, type UploadProgress } from '../packageUpload'
+import { formatUploadBytes, formatUploadTime, type UploadProgress } from '../packageUpload'
 import { errorMessage } from '../api'
 import { catalogApi, formatResourceRevision, type QuestionResource } from '../questionResources'
 
@@ -84,6 +84,10 @@ async function create() {
         <p>{{ paused ? '已暂停' : busy ? phaseLabels[progress.phase] : '上次操作未完成' }}</p>
         <el-progress :percentage="percentage" />
         <small>{{ formatUploadBytes(progress.loaded) }} / {{ formatUploadBytes(progress.total) }}</small>
+        <div v-if="busy && progress.phase === 'uploading'" class="transfer-stats">
+          <small>上传速度 {{ progress.speed > 0 ? `${formatUploadBytes(progress.speed)}/s` : '计算中' }}</small>
+          <small>预计剩余 {{ formatUploadTime(progress.remaining) }}</small>
+        </div>
         <p v-if="!busy">点击“继续创建”可从断点恢复。刷新页面后，请重新选择同一 ZIP。</p>
       </div>
     </el-form>
@@ -98,6 +102,7 @@ async function create() {
   </el-dialog>
 </template>
 <style scoped>
+.transfer-stats { display: flex; flex-wrap: wrap; gap: 0 1rem; font-variant-numeric: tabular-nums; }
 .revision { display: block; width: 100%; }
 input[type=file] { width: 100%; }
 </style>
