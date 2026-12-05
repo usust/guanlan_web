@@ -249,3 +249,22 @@ it('updates library knowledge with version without sending flags or attachments'
  expect(options?.method).toBe('PUT')
  expect(JSON.parse(options?.body as string)).toEqual({ version: 7, tags: ['SQL 注入'] })
 })
+
+it('formats local runtime addresses with the responding Nginx peer and the Docker port', async () => {
+  const instance = { id: 'local.engine.token', state: 'RUNNING', endpoints: [{ address: 'backend.example:53018', port: 8080 }] }
+  const respond = (peer: string, data = instance) => new Response(JSON.stringify({ data }), {
+    headers: { 'X-Guanlan-Runtime-Peer': `backend.example:50000/${peer}` },
+  })
+  fetchMock.mockResolvedValueOnce(respond('8.8.8.8'))
+  expect((await api.runtime('q')).endpoints[0]?.address).toBe('8.8.8.8:53018')
+  fetchMock.mockResolvedValueOnce(respond('2001:db8::1'))
+  expect((await api.extendRuntime('q', instance.id, 100)).endpoints[0]?.address).toBe('[2001:db8::1]:53018')
+  fetchMock.mockResolvedValueOnce(respond(''))
+  expect((await api.startRuntime('q')).endpoints[0]).toMatchObject({ address: '', published_port: '53018' })
+  fetchMock.mockResolvedValueOnce(respond('8.8.8.8', { ...instance, id: 'worker.engine.token' }))
+  expect((await api.runtime('q')).endpoints[0]?.address).toBe('backend.example:53018')
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ type: 'done', message: '', data: instance }) + '\n', {
+    headers: { 'X-Guanlan-Runtime-Peer': 'backend.example:50000/8.8.8.8' },
+  }))
+  expect((await api.startRuntime('q', () => {})).endpoints[0]?.address).toBe('8.8.8.8:53018')
+})

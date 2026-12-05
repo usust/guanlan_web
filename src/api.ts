@@ -35,7 +35,7 @@ export function errorMessage(error: unknown): string {
 
 export type UploadListener = (loaded: number, total: number) => void
 
-export async function request<T>(path: string, options: RequestInit & { onUploadProgress?: UploadListener } = {}): Promise<T> {
+export async function request<T>(path: string, options: RequestInit & { onUploadProgress?: UploadListener } = {}, readData?: (data: T, headers: Headers) => T): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase()
   const headers = new Headers(options.headers)
   headers.set('Accept', 'application/json')
@@ -97,7 +97,7 @@ export async function request<T>(path: string, options: RequestInit & { onUpload
   if (!('data' in payload)) {
     throw new ApiError('服务器响应缺少数据。', response.status, 'INVALID_RESPONSE', payload.request_id)
   }
-  return payload.data as T
+  return readData ? readData(payload.data as T, response.headers) : payload.data as T
 }
 
 export interface StagedPackage {
@@ -150,6 +150,23 @@ export function sendPackageChunk<T = StagedPackage>(id: string, offset: number, 
   })
 }
 
+// Nginx supplies the peer for this response, even when DNS has several answers.
+function withRuntimePeer(instance: RuntimeInstance, headers: Headers): RuntimeInstance {
+  const peer = headers.get('X-Guanlan-Runtime-Peer')
+  if (!peer || !instance.id || (instance.id.includes('.') && !instance.id.startsWith('local.'))) return instance
+  const [authority, ip] = peer.split('/')
+  if (!authority || ip === undefined) return instance
+  const upstream = authority.replace(/:\d+$/, '').replace(/\.$/, '').toLowerCase()
+  for (const endpoint of instance.endpoints ?? []) {
+    const binding = /^([^:]+):(\d+)$/.exec(endpoint.address)
+    if (!binding || binding[1]!.replace(/\.$/, '').toLowerCase() !== upstream) continue
+    const port = binding[2]!
+    endpoint.address = ip ? `${ip.includes(':') ? `[${ip}]` : ip}:${port}` : ''
+    if (!ip) endpoint.published_port = port
+  }
+  return instance
+}
+
 export const api = {
   verifyRuntime: async (set: string, question: string, version: number, report?: (event: VerificationEvent) => void) => {
     if (!report) return request<SetResponse>(`/admin/sets/${encodeURIComponent(set)}/questions/${encodeURIComponent(question)}/verify`, { method: 'POST', body: JSON.stringify({ version }) })
@@ -174,9 +191,9 @@ export const api = {
       throw e
     } finally { clearTimeout(timeout) }
   },
-  runtime: (question: string) => request<RuntimeInstance>(`/subtasks/${encodeURIComponent(question)}/runtime`),
+  runtime: (question: string) => request<RuntimeInstance>(`/subtasks/${encodeURIComponent(question)}/runtime`, {}, withRuntimePeer),
   startRuntime: async (question: string, report?: (event: VerificationEvent) => void): Promise<RuntimeInstance> => {
-    if (!report) return request<RuntimeInstance>(`/subtasks/${encodeURIComponent(question)}/runtime`, { method: 'POST' })
+    if (!report) return request<RuntimeInstance>(`/subtasks/${encodeURIComponent(question)}/runtime`, { method: 'POST' }, withRuntimePeer)
     const controller = new AbortController()
     let timeout: ReturnType<typeof setTimeout> | undefined
     const activity = () => { clearTimeout(timeout); timeout = setTimeout(() => controller.abort(), 90_000) }
@@ -194,14 +211,14 @@ export const api = {
         report(event)
       }, activity)
       if (!instance?.id || instance.state !== 'RUNNING' || !Array.isArray(instance.endpoints)) throw new Error('服务器未返回有效的启动结果')
-      return instance
+      return withRuntimePeer(instance, response.headers)
     } catch (error) {
       if (controller.signal.aborted) throw new VerificationConnectionError('启动进度超过 90 秒未更新，请刷新查看环境状态')
       if (error instanceof VerificationConnectionError) throw new VerificationConnectionError('启动连接中断，请刷新查看环境状态')
       throw error
     } finally { clearTimeout(timeout) }
   },
-  extendRuntime: (question: string, id: string, expiresAt: number) => request<RuntimeInstance>(`/subtasks/${encodeURIComponent(question)}/runtime/extend`, { method: 'POST', body: JSON.stringify({ id, expires_at: expiresAt }) }),
+  extendRuntime: (question: string, id: string, expiresAt: number) => request<RuntimeInstance>(`/subtasks/${encodeURIComponent(question)}/runtime/extend`, { method: 'POST', body: JSON.stringify({ id, expires_at: expiresAt }) }, withRuntimePeer),
   stopRuntime: (question: string) => request<unknown>(`/subtasks/${encodeURIComponent(question)}/runtime`, { method: 'DELETE' }),
   saveQuestionKnowledge: (id: string, version: number, tags: string[]) => request<{ version: number }>(`/admin/questions/${encodeURIComponent(id)}/knowledge`, { method: 'PUT', body: JSON.stringify({ version, tags }) }),
   knowledgePoints: () => request<{ items: import('./knowledgePoints').KnowledgePoint[] }>('/admin/knowledge-points'),

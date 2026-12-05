@@ -9,7 +9,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 
-def site_patch(text, port):
+def site_patch(text, port, template):
     # Operate only on a dedicated Guanlan server file and an unambiguous API
     # location. Sites with unrelated virtual hosts must be edited separately.
     if not re.search(r'^\s*root\s+/var/www/guanlan_web/current/?\s*;', text, re.M):
@@ -25,12 +25,37 @@ def site_patch(text, port):
     target = re.search(r'(?m)^(?P<indent>[ \t]*)proxy_pass\s+(?P<url>https?://[^\s;]+)\s*;', loc['body'])
     if not target:
         raise ValueError('Missing HTTP proxy_pass in the Guanlan API location')
-    existing = re.findall(r'(?im)^\s*proxy_set_header\s+X-Guanlan-Backend\s+([^;]+);', loc['body'])
-    if existing and existing != ['$proxy_host']:
-        raise ValueError('Existing upstream host header requires review')
-    if not existing:
-        offset = loc.start('body') + target.end()
-        text = text[:offset] + '\n' + target['indent'] + 'proxy_set_header X-Guanlan-Backend $proxy_host;' + text[offset:]
+    # Set the response header at http level to preserve inherited security headers.
+    # If this site overrides add_header, extend its existing set at the same level.
+    response_header = 'add_header X-Guanlan-Runtime-Peer $guanlan_runtime_peer;'
+    directives = re.findall(r'(?m)^ +((?:proxy_set_header X-Guanlan-Backend|proxy_hide_header X-Guanlan-Runtime-Peer)\b[^;]*;)$', template)
+    if len(directives) != 2:
+        raise ValueError('Invalid runtime header template')
+    if re.search(r'(?m)^\s*add_header\s+', loc['body']):
+        directives.append(response_header)
+    missing = []
+    for directive in directives:
+        name = ' '.join(directive.rstrip(';').split()[:2])
+        existing = re.findall(r'(?im)^\s*(' + name.replace(' ', r'\s+') + r'\b[^;]*;)', loc['body'])
+        if existing and [' '.join(value.split()).lower() for value in existing] != [directive.lower()]:
+            raise ValueError('Existing runtime header requires review')
+        if not existing:
+            missing.append('\n' + target['indent'] + directive)
+    offset = loc.start('body') + target.end()
+    text = text[:offset] + ''.join(missing) + text[offset:]
+    server_start = re.search(r'(?m)^\s*server\s*\{', text).end()
+    body = text[server_start:]
+    # Drop nested location/if blocks when checking directives on the server itself.
+    top = body
+    while re.search(r'\{[^{}]*\}', top):
+        top = re.sub(r'\{[^{}]*\}', ' ', top)
+    if re.search(r'(?m)^\s*add_header\s+', top) and response_header not in top:
+        text = text[:server_start] + '\n    ' + response_header + body
+    maps = template.split('\nserver {', 1)[0].rstrip() + '\n\n'
+    if not text.startswith(maps):
+        if '$guanlan_peer_is_public' in text:
+            raise ValueError('Existing runtime peer maps require review')
+        text = maps + text
     return text, urlsplit(target['url']).hostname
 
 
@@ -48,12 +73,12 @@ def replace(path, text):
             tmp.unlink(missing_ok=True)
 
 
-def sync(port):
+def sync(port, template):
     dump = subprocess.run(['nginx', '-T'], capture_output=True, text=True, check=True).stdout
     parts = re.split(r'(?m)^# configuration file (/.+):\n', dump)
     candidates = {}
     for filename, text in zip(parts[1::2], parts[2::2]):
-        if site_patch(text, port):
+        if site_patch(text, port, template):
             path = Path(filename).resolve(strict=True)
             candidates[path] = path.read_text()
     if not candidates:
@@ -62,7 +87,7 @@ def sync(port):
     if len(candidates) != 1:
         raise ValueError('Multiple Guanlan sites on this listener')
     path, original = candidates.popitem()
-    updated, host = site_patch(original, port)
+    updated, host = site_patch(original, port, template)
     if updated != original:
         replace(path, updated)
     try:
@@ -84,4 +109,4 @@ def sync(port):
 
 
 if __name__ == '__main__':
-    sys.exit(sync(int(sys.argv[1])))
+    sys.exit(sync(int(sys.argv[1]), sys.stdin.read()))

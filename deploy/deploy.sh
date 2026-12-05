@@ -44,7 +44,8 @@ if [[ $check_ingress == true ]]; then
 fi
 
 if [[ ${ENABLE_NGINX:-false} == true ]]; then
-  if ssh "${options[@]}" 38.175.207.19 "python3 - $port" < deploy/sync-runtime-host.py; then
+  sync_program=$(python3 -c 'import shlex, sys; print(shlex.quote(sys.stdin.read()))' < deploy/sync-runtime-host.py)
+  if ssh "${options[@]}" 38.175.207.19 "python3 -c $sync_program $port" < deploy/nginx.conf; then
     : # The existing site keeps its live proxy_pass.
   else
     result=$?
