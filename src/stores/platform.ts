@@ -2,7 +2,9 @@ import { reactive } from 'vue'
 import { request } from '../api'
 
 export interface PlatformBranding { name: string; description: string; icon: string }
+export interface DockerSettings { port_start: number; port_end: number; duration_minutes: number }
 export interface PlatformSettings {
+  docker_settings: DockerSettings
   branding: PlatformBranding
   root: string
   platform_id: string

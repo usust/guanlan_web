@@ -101,10 +101,11 @@ export interface SetResponse {
   runtime_message?: string
 }
 export interface RuntimeInstance {
+  duration_minutes?: number
   id?: string
   state: 'STOPPED' | 'STARTING' | 'RUNNING' | 'FAILED'
   expires_at?: number
-  endpoints: { service: string; port: number; protocol: string; address: string }[]
+  endpoints: { service: string; port: number; protocol: string; address: string; published_port?: string }[]
 }
 export interface PlayerScores {
   user_id: string

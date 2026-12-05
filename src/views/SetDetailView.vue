@@ -64,7 +64,7 @@ function runtimeRemaining(id: string) {
   return instance?.state === 'RUNNING' ? Math.max(0, (instance.expires_at || 0) - now.value) : 0
 }
 function runtimeRunning(id: string) { return runtimeRemaining(id) > 0 }
-function runtimePercent(id: string) { return Math.min(100, runtimeRemaining(id) / 3600000 * 100) }
+function runtimePercent(id: string) { return Math.min(100, runtimeRemaining(id) / ((instances.value[id]?.duration_minutes || 60) * 60000) * 100) }
 function runtimeTime(id: string) {
   const seconds = Math.ceil(runtimeRemaining(id) / 1000)
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -191,7 +191,15 @@ async function transition(status: 'PUBLISHED' | 'CLOSED') {
   if (!set.value || busy.value || attachmentUploading.value) return
   if (dirty.value) { ElMessage.warning('请先保存修改，再进行发布。'); return }
   if (status === 'PUBLISHED' && pendingRuntime.value.length) { ElMessage.warning('请先对所有容器题执行运行验收。'); return }
-  try { await ElMessageBox.confirm(status === 'PUBLISHED' ? '发布后将固定题目和分值，题库的 Flag 更新会同步到竞赛。选手可在开放时间内提交。' : '下架后其他用户无法查看或提交，已有成绩保留。', status === 'PUBLISHED' ? '发布竞赛' : '下架竞赛', { type: 'warning' }) } catch { return }
+  let message = '下架后其他用户无法查看或提交，已有成绩保留。'
+  if (status === 'PUBLISHED') {
+    const missingFlags = set.value.questions.flatMap(q => q.subtasks).filter(t => !t.flag_configured).length
+    const warning = missingFlags ? `有 ${missingFlags} 个小题未设置 Flag，仍可发布。补填前，选手无法通过提交 Flag 获得这些小题的分数。` : ''
+    message = warning + '发布后将固定题目和分值，题库的 Flag 更新会同步到竞赛。选手可在开放时间内提交。'
+  }
+  try {
+    await ElMessageBox.confirm(message, status === 'PUBLISHED' ? '发布竞赛' : '下架竞赛', { type: 'warning' })
+  } catch { return }
   busy.value = true
   try { accept((await api.setStatus(set.value.id, status, set.value.version)).set); ElMessage.success('状态已更新') } catch (e) { ElMessage.error(errorMessage(e)) } finally { busy.value = false }
 }
@@ -384,6 +392,24 @@ async function verifyRuntime(q: Challenge) {
 }
 async function loadAfterFailedVerification() {
   try { if (set.value) accept((await api.set(set.value.id)).set) } catch { /* keep the original verification error */ }
+}
+async function extendRuntime(target: string) {
+  const instance = instances.value[target]
+  if (busy.value || !instance?.id || !instance.expires_at) return
+  busy.value = true
+  try {
+    const renewed = await api.extendRuntime(target, instance.id, instance.expires_at)
+    for (const shared of Object.values(instances.value)) {
+      if (shared.id === renewed.id) {
+        shared.expires_at = renewed.expires_at
+        shared.duration_minutes = renewed.duration_minutes
+      }
+    }
+    ElMessage.success('续时成功')
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+    try { await syncRuntimeInstances() } catch { /* Keep current state until the next refresh. */ }
+  } finally { busy.value = false }
 }
 async function changeRuntime(q: Subtask, start: boolean) {
   if (busy.value) return
@@ -634,7 +660,8 @@ onMounted(async () => { try { await loadDifficulties() } catch (e) { ElMessage.e
                     :key="`${endpoint.service}-${endpoint.port}-${endpoint.protocol}`"
                     class="runtime-endpoint"
                   >
-                    <code>{{ endpoint.address }}</code>
+                    <code v-if="endpoint.address">{{ endpoint.address }}</code>
+                    <span v-else>未识别后端公网地址（映射端口 {{ endpoint.published_port }}）</span>
                     <span class="runtime-endpoint-label">容器内 {{ endpoint.port }}/{{ endpoint.protocol.toUpperCase() }}</span>
                   </div>
                 </div>
@@ -642,6 +669,7 @@ onMounted(async () => { try { await loadDifficulties() } catch (e) { ElMessage.e
               </div>
               <div class="subtask-environment-controls button-row runtime-toolbar">
                 <el-button type="primary" :disabled="busy || !accepting || runtimeRunning(t.id)" @click="changeRuntime(t, true)">启动</el-button>
+                <el-button v-if="runtimeRunning(t.id)" :disabled="busy || !accepting || (instances[t.id]?.expires_at ?? 0) >= set.ends_at" :title="`增加 ${instances[t.id]?.duration_minutes ?? 60} 分钟，最晚到竞赛结束`" @click="extendRuntime(t.id)">续时</el-button>
                 <el-button type="danger" plain title="销毁后，环境内保存的文件将被删除" :disabled="busy || !instances[t.id]?.id" :loading="runtimeBusy === t.id" @click="changeRuntime(t, false)">销毁</el-button>
                 <Transition name="runtime-feedback">
                   <div v-if="startup?.id === t.id" class="runtime-feedback" :class="`is-${startup.state}`" role="status" :title="startup.message">

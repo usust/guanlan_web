@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { request, errorMessage } from '../api'
+import DockerSettingsForm from '../components/DockerSettingsForm.vue'
 import CatalogFiles from '../components/CatalogFiles.vue'
 import PlatformBrandingForm from '../components/PlatformBrandingForm.vue'
 import PlatformReset from '../components/PlatformReset.vue'
@@ -49,12 +50,14 @@ onMounted(load)
           </el-descriptions>
         </el-card>
         <el-card v-else-if="section === 'runtime'" shadow="never">
+          <DockerSettingsForm v-if="settings.docker_settings" :settings="settings.docker_settings" @saved="settings.docker_settings = $event" />
+          <el-divider />
           <el-descriptions :column="1" border>
             <el-descriptions-item label="监听地址（listen）">{{ settings.listen || '由部署程序提供' }}</el-descriptions-item>
             <el-descriptions-item label="允许的来源（allowed_origin）">{{ settings.allowed_origin || '未设置' }}</el-descriptions-item>
             <el-descriptions-item label="安全 Cookie（secure_cookie）">{{ settings.secure_cookie ? '已启用（仅 HTTPS）' : '未启用' }}</el-descriptions-item>
             <el-descriptions-item label="Docker 地址（docker_endpoint）"><span class="platform-path">{{ settings.docker_endpoint || '运行时默认地址' }}</span></el-descriptions-item>
-            <el-descriptions-item label="环境访问主机（runtime_public_host）">{{ settings.runtime_public_host }}</el-descriptions-item>
+            <el-descriptions-item label="环境访问主机（runtime_public_host）">{{ settings.runtime_public_host || '自动识别后端地址' }}</el-descriptions-item>
             <el-descriptions-item label="最低保留磁盘空间（min_free_bytes）">{{ (settings.min_free_bytes / 1024 / 1024).toLocaleString() }} MiB</el-descriptions-item>
           </el-descriptions>
         </el-card>

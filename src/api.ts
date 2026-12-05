@@ -201,6 +201,7 @@ export const api = {
       throw error
     } finally { clearTimeout(timeout) }
   },
+  extendRuntime: (question: string, id: string, expiresAt: number) => request<RuntimeInstance>(`/subtasks/${encodeURIComponent(question)}/runtime/extend`, { method: 'POST', body: JSON.stringify({ id, expires_at: expiresAt }) }),
   stopRuntime: (question: string) => request<unknown>(`/subtasks/${encodeURIComponent(question)}/runtime`, { method: 'DELETE' }),
   saveQuestionKnowledge: (id: string, version: number, tags: string[]) => request<{ version: number }>(`/admin/questions/${encodeURIComponent(id)}/knowledge`, { method: 'PUT', body: JSON.stringify({ version, tags }) }),
   knowledgePoints: () => request<{ items: import('./knowledgePoints').KnowledgePoint[] }>('/admin/knowledge-points'),
