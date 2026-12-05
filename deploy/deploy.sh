@@ -44,7 +44,13 @@ if [[ $check_ingress == true ]]; then
 fi
 
 if [[ ${ENABLE_NGINX:-false} == true ]]; then
-  ssh "${options[@]}" 38.175.207.19 "port=$port; $(cat deploy/enable-nginx.sh)" < deploy/nginx.conf
+  if ssh "${options[@]}" 38.175.207.19 "python3 - $port" < deploy/sync-runtime-host.py; then
+    : # The existing site keeps its live proxy_pass.
+  else
+    result=$?
+    [[ $result == 3 ]] || exit "$result"
+    ssh "${options[@]}" 38.175.207.19 "port=$port; $(cat deploy/enable-nginx.sh)" < deploy/nginx.conf
+  fi
 fi
 
 COPYFILE_DISABLE=1 tar -czf "$work/site.tar.gz" -C dist .
