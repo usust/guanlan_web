@@ -1,43 +1,28 @@
-# 在 GitHub 的 Actions 页面按这个名称查看发布记录或手动发起发布。
+# 在 GitHub 的 Actions 页面按这个名称查看发布记录。
 name: Deploy Guanlan Web
 
 on:
   # 直接推送或合并 PR 到 main 都会触发。未设置文件路径过滤，文档更新也会触发。
   push:
     branches: [main]
-  # 配好服务器凭据后，可以在 Actions → Deploy Guanlan Web → Run workflow
-  # 选择 main 手动发布，无需再创建一次提交。
-  workflow_dispatch:
-    inputs:
-      enable_nginx:
-        description: 启用或更新观澜 Nginx 站点（需要服务器配置目录的写权限）
-        type: boolean
-        default: false
 
 permissions:
-  # GITHUB_TOKEN 只需读取仓库代码。登录生产服务器所用的 SSH 凭据在最后一步单独提供。
+  # GITHUB_TOKEN 只需读取仓库代码。登录生产服务器所用的 SSH 凭据仅提供给上传步骤。
   contents: read
 
 concurrency:
-  # 自动发布和手动发布共用一个并发组，同一时间最多有一个工作流在执行。
+  # 所有生产发布共用一个并发组，同一时间最多执行一次发布。
   # 当前发布会继续执行。连续推送时，较新的运行可以替换仍在等待的运行。
   group: guanlan-web-production
   cancel-in-progress: false
 
 jobs:
   publish:
-    # 手动触发时也能在界面上选择其他分支或标签，此处确保只有选择 main 才会执行发布。
-    if: github.ref == 'refs/heads/main'
     # 检出、测试、构建和上传都在同一台临时 Ubuntu 运行器上执行，共用 15 分钟时限。
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-        with:
-          # 显式按分支名检出，因此排队任务或重跑任务构建的是检出时 main 的最新提交。
-          ref: main
-          # 检出完成后移除 Git 认证配置，后续命令无需向仓库写入。
-          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -47,42 +32,63 @@ jobs:
       - run: npm ci
       # 运行 Vitest 测试。只有全部通过，后续构建和上传才会执行。
       - run: npm test
-      # 先用 vue-tsc 检查类型，再用 Vite 生成 dist/。部署脚本直接上传这次构建的产物。
+      # 先用 vue-tsc 检查类型，再用 Vite 生成 dist/。后面的 Deploy 步骤直接上传这次构建的产物。
       - run: npm run build
       - name: Deploy
         id: deploy
         env:
-          ENABLE_NGINX: ${{ inputs.enable_nginx && 'true' || 'false' }}
           # 在仓库 Settings → Secrets and variables → Actions 的 Variables 中填写登录用户名。
           # 该账号需要对服务器上的 /var/www/guanlan_web 有写权限。
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-          # 私钥或密码放在同一设置页的 Secrets 中，仅注入此步骤。两者都设置时优先使用私钥。
-          # 使用私钥时，对应公钥须已加入服务器上该账号的 authorized_keys。
+          # 部署私钥放在 Secrets 中，对应公钥加入服务器账号的 ~/.ssh/authorized_keys。
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
-        # deploy.sh 打包 dist/，按 deploy/known_hosts 校验主机身份，通过 SSH 连接 38.175.207.19:7301。
-        # 服务器执行 deploy/publish.py 的代码，校验压缩包的 SHA-256，解包到新目录，再原子切换 current 符号链接。
-        # 最后通过服务器本机的 Nginx 请求首页，与新版本的 index.html 逐字节比对。
-        # 校验失败时恢复上一个版本。首次发布没有旧版本时，撤销本次切换并报告失败。
-        run: bash deploy/deploy.sh
-      # 配置站点时观察本次运行器发往前端端口的握手，辅助区分上游和主机侧问题。
-      - name: Check frontend port ingress
-        if: inputs.enable_nginx
-        env:
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
-        run: bash deploy/deploy.sh --check-ingress
-      # 从运行器经公网读取首页和入口 JS、CSS，逐一比对本次构建。
-      - name: Verify public frontend
-        env:
-          HTTP_PORT: ${{ steps.deploy.outputs.port }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        shell: bash
         run: |
           set -euo pipefail
-          verify() {
-            curl --noproxy '*' --fail --silent --show-error --connect-timeout 5 --max-time 20 --retry 2 \
-              "http://38.175.207.19:$HTTP_PORT/$1" -o "$RUNNER_TEMP/public-file"
-            cmp "dist/${1:-index.html}" "$RUNNER_TEMP/public-file"
-          }
-          verify ''
-          for file in dist/assets/index-*.js dist/assets/index-*.css; do verify "${file#dist/}"; done
+          server="ssh://${DEPLOY_USER:?请设置 SSH 用户名 DEPLOY_USER}@38.175.207.19:7301"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+
+          # 在临时运行器上配置可信主机，本地发布直接使用已有的 SSH 记录。
+          if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+            mkdir -p "$HOME/.ssh"
+            printf '%s\n' "${DEPLOY_KNOWN_HOSTS:?请配置服务器主机公钥记录}" > "$HOME/.ssh/known_hosts"
+          fi
+
+          # 先准备 SSH 命令，上传压缩包时再连接服务器。
+          ssh=(
+            ssh
+            # 用部署私钥向服务器证明登录身份。
+            -o PreferredAuthentications=publickey
+          )
+          # Actions 使用部署私钥，本地也可以使用已有的 SSH 密钥。
+          if [[ -n ${DEPLOY_SSH_KEY:-} ]]; then
+            (umask 077; printf '%s\n' "$DEPLOY_SSH_KEY" > "$work/key")
+            unset DEPLOY_SSH_KEY
+            ssh+=(-i "$work/key" -o IdentitiesOnly=yes -o BatchMode=yes)
+          elif [[ ${GITHUB_ACTIONS:-} == true ]]; then
+            echo '请在 GitHub Actions Secrets 中设置部署私钥 DEPLOY_SSH_KEY' >&2; exit 1
+          fi
+
+          # 打包 dist/，通过 SSH 交给服务器校验、切换版本并检查首页。
+          COPYFILE_DISABLE=1 tar -czf "$work/site.tgz" -C dist .
+          port=$(awk '$1 == "listen" {sub(/;$/, "", $2); print $2; exit}' deploy/nginx.conf)
+          [[ $port =~ ^[1-9][0-9]{0,4}$ ]] && (( port <= 65535 )) || { echo 'Nginx 端口无效' >&2; exit 1; }
+          digest=$(shasum -a 256 "$work/site.tgz" | cut -d ' ' -f 1)
+          publish=$(python3 -c 'import shlex, sys; print(shlex.quote(sys.stdin.read()))' < deploy/publish.py)
+          "${ssh[@]}" "$server" "python3 -c $publish $digest $port" < "$work/site.tgz"
+          if [[ -n ${GITHUB_OUTPUT:-} ]]; then echo "port=$port" >> "$GITHUB_OUTPUT"; fi
+
+      # 从公网逐一比对首页、入口 JS 和 CSS。
+      - name: Verify public frontend
+        working-directory: dist
+        env:
+          HTTP_PORT: ${{ steps.deploy.outputs.port }}
+        shell: bash
+        run: |
+          for file in index.html assets/index-*.{js,css}; do
+            curl -fsS --noproxy '*' --connect-timeout 5 --max-time 20 --retry 2 \
+              "http://38.175.207.19:$HTTP_PORT/${file#index.html}" -o "$RUNNER_TEMP/public-file"
+            cmp "$file" "$RUNNER_TEMP/public-file"
+          done

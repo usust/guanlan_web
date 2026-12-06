@@ -9,7 +9,7 @@
     "typecheck": "vue-tsc --noEmit",
     "build": "vue-tsc --noEmit && vite build",
     "predeploy": "npm run build",
-    "deploy": "bash deploy/deploy.sh",
+    "deploy": "ruby -ryaml -e 'steps = YAML.load_file(\".github/workflows/deploy.yml\").fetch(\"jobs\").fetch(\"publish\").fetch(\"steps\"); deploy = steps.find { |step| step[\"id\"] == \"deploy\" }; ENV[\"DEPLOY_USER\"] = ARGV.fetch(0, ENV[\"DEPLOY_USER\"]); exec \"bash\", \"-c\", deploy.fetch(\"run\")' --",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
     "test:watch": "vitest"
