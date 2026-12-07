@@ -16,7 +16,7 @@ DEPLOY_HOST=38.175.207.19 DEPLOY_SSH_PORT=7301 npm run deploy -- deploy
 
 ### 首次配置服务器
 
-在目标 Linux 服务器上准备 Nginx、兼容 POSIX 的登录 shell、tar、flock 和 GNU coreutils。下例适用于 Debian 或 Ubuntu 的 Nginx 布局，在仓库根目录执行。将 `DEPLOY_USER` 改为实际 SSH 登录账号。
+在目标 Linux 服务器上准备 Nginx、兼容 POSIX 的登录 shell、tar 和 GNU coreutils。下例适用于 Debian 或 Ubuntu 的 Nginx 布局，在仓库根目录执行。将 `DEPLOY_USER` 改为实际 SSH 登录账号。
 
 ```bash
 DEPLOY_USER=deploy
