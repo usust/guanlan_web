@@ -7,9 +7,10 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "typecheck": "vue-tsc --noEmit",
-    "build": "vue-tsc --noEmit && vite build",
-    "predeploy": "npm run build",
-    "deploy": "ruby -ryaml -e 'steps = YAML.load_file(\".github/workflows/deploy.yml\").fetch(\"jobs\").fetch(\"publish\").fetch(\"steps\"); deploy = steps.find { |step| step[\"id\"] == \"deploy\" }; ENV[\"DEPLOY_USER\"] = ARGV.fetch(0, ENV[\"DEPLOY_USER\"]); exec \"bash\", \"-c\", deploy.fetch(\"run\")' --",
+    "build": "vue-tsc --noEmit && npm run build:site",
+    "build:site": "vite build",
+    "predeploy": "npm run build:site",
+    "deploy": "ruby -ryaml -e 'ENV[\"DEPLOY_USER\"] = ARGV.fetch(0, ENV[\"DEPLOY_USER\"]); steps = YAML.load_file(\".github/workflows/deploy.yml\").fetch(\"jobs\").fetch(\"publish\").fetch(\"steps\").to_h { |step| [step[\"id\"], step[\"run\"]] }; upload = steps.fetch(\"deploy\"); exec \"bash\", \"-e\", \"-c\", upload if ENV[\"DEPLOY_SSH_KEY\"].to_s.empty?; exec \"ssh-agent\", \"bash\", \"-e\", \"-c\", [steps.fetch(\"deploy_key\"), upload].join(\"\\n\")' --",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
     "test:watch": "vitest"
