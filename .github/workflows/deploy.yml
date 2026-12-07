@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   publish:
-    # 检出、构建和上传都在同一台临时 Ubuntu 运行器上执行，共用 15 分钟时限。
+    # 检出、测试、构建和上传都在同一台临时 Ubuntu 运行器上执行，共用 15 分钟时限。
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -30,8 +30,10 @@ jobs:
           cache: npm
       # 严格按锁文件安装依赖。若 package.json 与锁文件不一致，这里会报错并停止发布。
       - run: npm ci
-      # Vite 将前端源码构建为 dist/，供部署步骤上传。
-      - run: npm run build:site
+      # 运行 Vitest 测试。只有全部通过，后续构建和上传才会执行。
+      - run: npm test
+      # 先用 vue-tsc 检查类型，再用 Vite 生成 dist/。后面的 Deploy 步骤直接上传这次构建的产物。
+      - run: npm run build
       # 此步骤在 Actions 运行器上写入可信主机记录。本地发布沿用用户的 SSH 配置。
       - name: Configure SSH known hosts
         env:
@@ -64,43 +66,81 @@ jobs:
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
         shell: bash
         run: |
-          # ── GitHub Runner｜打包本次构建 ──
-          # 命令失败时停止发布。
-          set -eu
-          # 创建临时压缩包，退出时删除。
-          archive=$(mktemp)
-          trap 'rm -f "$archive"' EXIT
-          # 完整打包 dist/ 后再发起上传。
-          COPYFILE_DISABLE=1 tar -czf "$archive" -C dist .
+          # ── GitHub Runner（临时 Ubuntu 主机）｜准备连接并打包 dist/ ──
+          # 命令或管道失败时停止发布。
+          set -euo pipefail
+          # 在本机创建临时目录，退出时删除本次打包产生的文件。
+          work=$(mktemp -d)
+          # 脚本退出时删除临时目录和压缩包。
+          trap 'rm -rf "$work"' EXIT
           # 使用仓库变量拼出 SSH 登录地址。
           server="ssh://${DEPLOY_USER:?}@${DEPLOY_HOST:?}:${DEPLOY_SSH_PORT:?}"
+          # 生产服务器通过端口 8081 检查本机 Nginx 提供的首页。
+          port=8081
+          # 打包 dist/ 的全部内容，并计算压缩包的 SHA-256 校验值。
+          COPYFILE_DISABLE=1 tar -czf "$work/site.tgz" -C dist .
+          # 保留校验值，稍后在服务器上核对。
+          digest=$(shasum -a 256 "$work/site.tgz" | cut -d ' ' -f 1)
 
-          # ── 生产服务器｜以下命令由下方的 ssh 发送并执行 ──
+          # ── GitHub Runner｜把远端命令保存到变量 remote ──
+          # 两个 REMOTE 标记之间的内容在这里按原样保存，直到下方的 ssh 建立连接后才在生产服务器上执行。
           remote=$(cat <<'REMOTE'
-          # 解压或切换失败时停止。
-          set -eu
+          # ── 生产服务器｜锁定发布目录，接收并校验压缩包 ──
+          # 远端命令失败时停止执行，并触发当前阶段的退出清理。
+          set -euo pipefail
+          # 后续版本目录和链接都相对于站点根目录创建。
           cd /var/www/guanlan_web
-          # 自动发布和本地发布共用同一把锁，避免同时切换版本。
+          # 锁定发布目录，同一时间只允许一次切换。
           exec 9>.publish.lock
+          # 等待正在进行的发布完成，再独占这把锁。
           flock -x 9
-          # current 应为站点链接，禁止覆盖同名的普通文件。
-          test ! -e current -o -L current
-          # 在站点目录内暂存新文件，退出时清理本次临时目录。
+          # 创建存放各版本网页文件的目录。
           mkdir -p releases
+          # 只允许替换版本链接，防止覆盖同名的普通文件或目录。
+          test ! -e current -o -L current
+          # 此处的 work 是生产服务器上的临时目录，与 Runner 上的 work 各自独立。
           work=$(mktemp -d .publish-XXXXXXXX)
+          # 删除本次发布的临时文件。
           trap 'rm -rf "$work"' EXIT
-          mkdir "$work/site"
-          # 从 SSH 接收压缩包，直接解压。Nginx 此时仍使用原版本。
-          tar -xzf - -C "$work/site"
-          chmod 755 "$work/site"
-          # 为本次发布分配独立目录，将完整的站点文件移入。
+          # 接收压缩包并校验，文件不完整时在切换前退出。
+          cat > "$work/site.tgz"
+          # 校验失败时停止，线上版本继续提供服务。
+          printf '%s  %s\n' "$1" "$work/site.tgz" | sha256sum -c -
+
+          # ── 生产服务器｜解压新版本，准备切换和回滚 ──
+          # 解压到独立目录，确认首页非空后允许 Nginx 读取。
           release=$(mktemp -d "$PWD/releases/web-XXXXXXXX")
-          mv -T "$work/site" "$release"
-          # 原子替换链接，让 Nginx 开始提供新版本。
+          # 解压或检查失败时连同新建的版本目录一起清理。
+          trap 'rm -rf "$work" "$release"' EXIT
+          # 将构建产物解压到新版本目录。
+          tar -xzf "$work/site.tgz" -C "$release"
+          # 允许 Nginx 进入这个目录读取网页。
+          chmod 755 "$release"
+          # 备份已有的 current 链接，原子切换到新版本。
+          find . -maxdepth 1 -name current -type l -exec cp -P -t "$work" {} +
+          # 创建指向新版本的待用链接。
           ln -s "$release" "$work/next"
+          # 在切换和首页检查期间发生错误时恢复备份，并清理本次生成的文件。
+          rollback() {
+            # 将旧链接原子移回站点根目录。首次发布时此处没有旧链接。
+            find "$work" -maxdepth 1 -name current -type l -exec mv -ft . {} +
+            # 首次发布失败时撤下新链接，随后删除失败版本和临时目录。
+            find . -maxdepth 1 -name current -lname "$release" -delete
+            rm -rf "$work" "$release"
+          }
+
+          # ── 生产服务器｜切换版本，通过本机 Nginx 验证首页 ──
+          # 从现在起，验证完成前退出都会撤销本次切换。
+          trap rollback EXIT
+          # 将 current 原子切换到新版本。
           mv -Tf "$work/next" current
+          # 首页验证通过后解除回滚，退出时删除本次发布的临时目录。
+          trap 'rm -rf "$work"' EXIT
           REMOTE
           )
 
-          # ── GitHub Runner｜上传并等待服务器完成切换 ──
-          ssh -o PreferredAuthentications=publickey "$server" "$remote" < "$archive"
+          # ── GitHub Runner｜发起 SSH 连接，等待生产服务器完成发布 ──
+          # 将 remote 和三个参数拼成远端命令。服务器端的 $1、$2、$3 分别是校验值、网站端口和主机名。
+          command=$(python3 -c 'import shlex, sys; print(shlex.join(sys.argv[1:]))' bash -c "$remote" publish "$digest" "$port" "$DEPLOY_HOST")
+          # Runner 读取本地压缩包并通过 SSH 发送；生产服务器开始执行上面的 remote 命令并从标准输入接收压缩包。
+          ssh -o PreferredAuthentications=publickey "$server" "$command" < "$work/site.tgz"
