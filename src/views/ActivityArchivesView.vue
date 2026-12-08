@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, errorMessage } from '../api'
 import {
-  activityKinds, catalogApi, formatCatalogDate, formatResourceRevision,
-  type ArchivedActivity, type ArchivedQuestion, type ArchiveDetails, type ArchiveInput,
+  activityKinds, canArchiveSet, catalogApi, formatCatalogDate, formatResourceRevision,
+  type ArchivedActivity, type ArchivedQuestion, type ArchiveDetails,
   type QuestionResource, type ResourceVersion,
 } from '../questionResources'
+import ArchiveActivityDialog from '../components/ArchiveActivityDialog.vue'
 import type { ChallengeSet } from '../types'
 
 const route = useRoute()
-const router = useRouter()
 const base = '/admin/activity-archives'
 const id = computed(() => String(route.params.id ?? ''))
 const items = ref<ArchivedActivity[]>([])
@@ -21,21 +21,11 @@ const busy = ref(false)
 const error = ref('')
 const formError = ref('')
 const editor = ref(false)
-const mode = ref<'platform' | 'external'>('platform')
 const sets = ref<ChallengeSet[]>([])
 const eligibleSets = computed(() => sets.value.filter(set =>
   !items.value.some(item => item.set_id === set.id) &&
-  (set.status === 'CLOSED' || (set.status === 'PUBLISHED' && set.ends_at <= Date.now())),
+  canArchiveSet(set),
 ))
-type ArchiveDraft = Omit<ArchiveInput, 'kind' | 'starts_at' | 'ends_at'> & {
-  kind?: ArchiveInput['kind']
-  starts_at?: string
-  ends_at?: string
-}
-const emptyForm = (): ArchiveDraft => ({
-  set_id: '', title: '', organizer: '', notes: '', questions: [],
-})
-const form = ref<ArchiveDraft>(emptyForm())
 const resources = ref<QuestionResource[]>([])
 const linkDialog = ref(false)
 const linkQuestion = ref<ArchivedQuestion>()
@@ -69,48 +59,15 @@ watch(id, value => {
 }, { immediate: true })
 
 async function openEditor() {
-  formError.value = ''
-  form.value = emptyForm()
-  mode.value = 'external'
   busy.value = true
   try {
     sets.value = (await api.sets()).items
-    if (eligibleSets.value.length) mode.value = 'platform'
   } catch (e) {
+    sets.value = []
     ElMessage.error(errorMessage(e))
   } finally {
     busy.value = false
     editor.value = true
-  }
-}
-
-async function save() {
-  busy.value = true
-  formError.value = ''
-  try {
-    if (mode.value === 'platform' && !form.value.set_id) {
-      formError.value = '请选择已结束或已关闭的活动'
-      return
-    }
-    if (!form.value.kind) {
-      formError.value = '请选择活动类型'
-      return
-    }
-    const saved = await catalogApi.createArchive({
-      ...form.value,
-      kind: form.value.kind,
-      set_id: mode.value === 'platform' ? form.value.set_id : '',
-      questions: mode.value === 'platform' ? [] : form.value.questions,
-      starts_at: Number(form.value.starts_at || 0),
-      ends_at: Number(form.value.ends_at || 0),
-    })
-    editor.value = false
-    await router.push(`${base}/${saved.id}`)
-    ElMessage.success('活动已归档')
-  } catch (e) {
-    formError.value = errorMessage(e)
-  } finally {
-    busy.value = false
   }
 }
 
@@ -223,44 +180,7 @@ async function saveLink() {
       </template>
     </template>
 
-    <el-dialog v-model="editor" title="归档活动" width="min(680px, 94vw)" :close-on-click-modal="false">
-      <el-alert v-if="formError" :title="formError" type="error" :closable="false" class="form-alert" />
-      <el-form label-position="top" @submit.prevent="save">
-        <el-form-item label="活动来源">
-          <el-radio-group v-model="mode">
-            <el-radio value="platform">平台活动</el-radio>
-            <el-radio value="external">手工登记</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item v-if="mode === 'platform'" label="已结束或已关闭的活动" required>
-          <el-select v-model="form.set_id" filterable no-data-text="暂无可归档的平台活动">
-            <el-option v-for="set in eligibleSets" :key="set.id" :value="set.id" :label="set.title" />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-else label="活动名称" required><el-input v-model="form.title" maxlength="200" /></el-form-item>
-        <el-form-item label="类型" required>
-          <el-select v-model="form.kind">
-            <el-option v-for="(label, value) in activityKinds" :key="value" :value="value" :label="label" />
-          </el-select>
-        </el-form-item>
-        <template v-if="mode === 'external'">
-          <el-form-item label="开始时间" required><el-date-picker v-model="form.starts_at" type="datetime" value-format="x" /></el-form-item>
-          <el-form-item label="结束时间" required><el-date-picker v-model="form.ends_at" type="datetime" value-format="x" /></el-form-item>
-        </template>
-        <el-form-item label="主办方"><el-input v-model="form.organizer" maxlength="200" /></el-form-item>
-        <el-form-item label="备注"><el-input v-model="form.notes" type="textarea" :rows="2" /></el-form-item>
-        <div v-if="mode === 'external'" class="archive-question-editor">
-          <div v-for="(question, index) in form.questions" :key="index" class="archive-question-row">
-            <el-input v-model="question.title" :aria-label="`第 ${index + 1} 题名称`" placeholder="当时题名" maxlength="200" />
-            <el-input-number :model-value="question.points ?? undefined" :min="0" :precision="0" :controls="false" :aria-label="`第 ${index + 1} 题分值`" placeholder="分值" @update:model-value="question.points = $event ?? null" />
-            <el-button text type="danger" @click="form.questions.splice(index, 1)">移除</el-button>
-          </div>
-          <el-button :disabled="form.questions.length >= 500" @click="form.questions.push({ title: '', points: null })">添加用题</el-button>
-        </div>
-        <el-button :disabled="busy" @click="editor = false">取消</el-button>
-        <el-button type="primary" native-type="submit" :loading="busy">保存归档</el-button>
-      </el-form>
-    </el-dialog>
+    <ArchiveActivityDialog v-if="editor && !id" :eligible-sets="eligibleSets" @close="editor = false" />
 
     <el-dialog v-model="linkDialog" title="关联赛题资源" width="min(540px, 94vw)" :close-on-click-modal="false">
       <el-alert v-if="formError" :title="formError" type="error" :closable="false" class="form-alert" />
@@ -284,8 +204,4 @@ async function saveLink() {
 
 <style scoped>
 .archive-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
-.archive-question-editor { display: grid; justify-items: start; gap: 8px; margin-bottom: 18px; }
-.archive-question-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
-.archive-question-row .el-input { flex: 1 0 160px; }
-.archive-question-row .el-input-number { width: 105px; }
 </style>

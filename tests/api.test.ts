@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, errorMessage, request, setCsrfToken, setUnauthorizedHandler } from '../src/api'
 
 const fetchMock = vi.fn<typeof fetch>()
+const registration = { username: 'player', real_name: '林澜', organization: '观澜大学', password: 'T7m#4Vqx' }
 function reply(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 }
@@ -56,15 +57,15 @@ describe('API transport', () => {
   it('registers through the public endpoint without requesting a role', async () => {
     const user = { id: 'new-user', username: 'player', display_name: 'player', role: 'PLAYER', status: 'ACTIVE' }
     fetchMock.mockResolvedValue(reply({ data: { user } }, 201))
-    expect(await api.register('player', 'local-password-123')).toEqual({ user })
+    expect(await api.register(registration)).toEqual({ user })
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/register', expect.objectContaining({
-      method: 'POST', credentials: 'include', body: JSON.stringify({ username: 'player', password: 'local-password-123' }),
+      method: 'POST', credentials: 'include', body: JSON.stringify(registration),
     }))
   })
 
   it('reports a duplicate registration so the user can choose another name', async () => {
     fetchMock.mockResolvedValue(reply({ error: { code: 'USERNAME_TAKEN', message: '用户名已存在' } }, 409))
-    await expect(api.register('player', 'local-password-123')).rejects.toMatchObject({ status: 409, code: 'USERNAME_TAKEN' })
+    await expect(api.register(registration)).rejects.toMatchObject({ status: 409, code: 'USERNAME_TAKEN' })
   })
 
   it('unwraps data and always includes cookie credentials', async () => {

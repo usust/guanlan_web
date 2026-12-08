@@ -14,6 +14,7 @@ export interface PlatformSettings {
   allowed_origin: string
   secure_cookie: boolean
   docker_endpoint: string
+  docker_auto_start?: boolean
   runtime_public_host: string
   min_free_bytes: number
 }

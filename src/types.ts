@@ -16,6 +16,16 @@ export interface Session {
   csrf_token: string
 }
 
+export interface RegistrationProfile {
+  real_name: string
+  organization: string
+}
+
+export interface RegistrationInput extends RegistrationProfile {
+  username: string
+  password: string
+}
+
 export interface SystemInfo {
   platform_id: string
   root: string
@@ -94,6 +104,9 @@ export interface ChallengeSet {
   ends_at: number
   version: number
   questions: Challenge[]
+}
+export interface CompetitionListItem extends ChallengeSet {
+  player_stats?: { total_points: number; question_count: number; solved_subtasks: number }
 }
 export interface SetResponse {
   set: ChallengeSet

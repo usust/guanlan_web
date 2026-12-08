@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
 import { Box, Collection, DataAnalysis, DataBoard, Files, FolderOpened, Football, Monitor, Operation, Setting, User } from '@element-plus/icons-vue'
+import { usePlayerActivities } from '../stores/playerActivities'
 import { platformPages } from '../router/platform'
 
 defineProps<{ admin: boolean; label: string }>()
 const emit = defineEmits<{ navigate: [] }>()
 const route = useRoute()
+const activities = usePlayerActivities()
 const platformIcons = { basic: Setting, data: DataAnalysis, storage: FolderOpened, runtime: Monitor }
 
 const adminGroups = [
@@ -31,7 +33,13 @@ const adminGroups = [
     links: platformPages.map(page => ({ to: page.path, label: page.title, icon: platformIcons[page.section] })),
   },
 ]
-const playerGroups = [{ title: '', links: [{ to: '/player', label: '竞赛与训练', icon: Football }] }]
+
+function selectActivity(id: string) {
+  if (route.path === '/player' && route.hash === `#activity-${id}`) {
+    document.getElementById(`activity-${id}`)?.focus()
+  }
+  emit('navigate')
+}
 
 function isActive(path: string): boolean {
   if (path === '/admin/sets' && route.path === '/admin/competitions/create') return true
@@ -41,20 +49,37 @@ function isActive(path: string): boolean {
 
 <template>
   <nav :aria-label="label" class="sidebar-nav">
-    <div v-for="group in admin ? adminGroups : playerGroups" :key="group.title" :class="{ 'sidebar-group': group.title }">
-      <h2 v-if="group.title" class="sidebar-group-title">{{ group.title }}</h2>
-      <div class="sidebar-links">
+    <ul v-if="!admin" class="sidebar-links activity-links" aria-label="活动列表">
+      <li v-for="activity in activities.items" :key="activity.id">
         <router-link
-          v-for="item in group.links"
-          :key="item.to"
-          :to="item.to"
-          :aria-current="isActive(item.to) ? 'page' : undefined"
-          @click="emit('navigate')"
-        >
-          <el-icon aria-hidden="true"><component :is="item.icon" /></el-icon>
-          <span>{{ item.label }}</span>
-        </router-link>
+          :to="{ path: '/player', hash: `#activity-${activity.id}` }"
+          :aria-current="route.params.id === activity.id || route.hash === `#activity-${activity.id}` ? 'location' : undefined"
+          @click="selectActivity(activity.id)"
+        >{{ activity.title }}</router-link>
+      </li>
+    </ul>
+    <template v-else>
+      <div v-for="group in adminGroups" :key="group.title" :class="{ 'sidebar-group': group.title }">
+        <h2 v-if="group.title" class="sidebar-group-title">{{ group.title }}</h2>
+        <div class="sidebar-links">
+          <router-link
+            v-for="item in group.links"
+            :key="item.to"
+            :to="item.to"
+            :aria-current="isActive(item.to) ? 'page' : undefined"
+            @click="emit('navigate')"
+          >
+            <el-icon aria-hidden="true"><component :is="item.icon" /></el-icon>
+            <span>{{ item.label }}</span>
+          </router-link>
+        </div>
       </div>
-    </div>
+    </template>
   </nav>
 </template>
+
+<style scoped>
+.activity-links { list-style: none; margin: 0; padding: 0; }
+.activity-links a { overflow-wrap: anywhere; }
+.activity-links a[aria-current] { color: var(--accent); background: var(--selection); font-weight: 600; }
+</style>

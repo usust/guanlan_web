@@ -120,7 +120,7 @@ code { font-size: 13px; overflow-wrap: anywhere; }
 .question-editor-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-items: start; }
 .question-editor-main { min-width: 0; }
 .question-editor-tabs > .el-tabs__content { display: none; }
-.question-editor-content > .el-tabs__header { display: none; }
+.detail-tabs.single-pane > .el-tabs__header { display: none; }
 .question-editor-layout .subtask-box { border-top: 0; margin-top: 0; padding-top: 0; }
 .question-add-info > h3 { margin-top: 0; }
 @media (max-width: 1100px) {
@@ -202,13 +202,14 @@ code { font-size: 13px; overflow-wrap: anywhere; }
 .subtask-row-actions { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .subtask-row-actions .el-button + .el-button { margin-left: 0; }
 
-.subtask-environment { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
+.subtask-environment { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .subtask-environment-timer { width: 100%; min-width: 0; }
 .subtask-environment-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 6px; }
 .subtask-environment-summary > span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .subtask-environment-summary code { overflow-wrap: anywhere; }
 .subtask-environment-controls { align-self: flex-start; flex-wrap: nowrap; }
-.subtask-environment-controls .el-button { height: 28px; padding: 6px 12px; font-size: 12px; font-weight: 400; }
+.subtask-environment-controls .el-button { height: 30px; padding: 0 12px; border: 0; font-size: 13px; }
+.subtask-environment-controls .el-button.is-loading::before { content: none; }
 .subtask-environment-summary code { font-size: 12px; }
 
 .question-card > .el-card__header .card-heading > h2 { font-size: 18px; font-weight: 600; color: var(--accent); }
@@ -221,7 +222,6 @@ code { font-size: 13px; overflow-wrap: anywhere; }
 .question-overview .question-markdown { margin: 0 0 12px; }
 .question-card .subtask-box { margin-top: 14px; padding-top: 14px; }
 .question-card .subtask-box .question-markdown { margin: 10px 0 12px; }
-.question-card .subtask-environment { margin-top: 10px; padding: 10px 12px; }
 .question-overview .attachment-list-header { min-height: 36px; padding: 6px 12px; }
 .question-overview .attachment-item { padding: 10px 12px; }
 
@@ -241,34 +241,15 @@ code { font-size: 13px; overflow-wrap: anywhere; }
 .detail-metrics > span + span { border-left: 1px solid var(--line); padding-left: 24px; }
 .detail-metrics strong { font-size: 22px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .set-detail .page-heading > .button-row { padding-top: 2px; }
-.competition-overview { display: grid; gap: 24px; }
-.competition-introduction, .competition-schedule { padding: clamp(16px, 2vw, 26px); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
-.competition-overview h2 { font-size: 14px; font-weight: 600; }
-.competition-introduction p { margin: 14px 0 0; color: var(--muted); font-size: 14px; line-height: 1.9; }
-.schedule-range { display: flex; align-items: center; gap: 48px; margin-top: 0; }
-.schedule-endpoint { display: flex; flex-direction: column; gap: 10px; }
-.schedule-endpoint > span { font-size: 12px; color: var(--muted); }
-.schedule-endpoint time { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: .015em; }
-.schedule-endpoint time small { color: var(--muted); font-size: 14px; font-weight: 400; }
-.schedule-connector { color: #a6b7ae; padding-top: 24px; }
 @media (max-width: 700px) {
   .set-detail .page-heading { flex-direction: column; align-items: flex-start; gap: 16px; }
   .detail-metrics { gap: 16px; }
   .detail-metrics > span + span { padding-left: 16px; }
-  .competition-introduction, .competition-schedule { padding: 22px; }
-  .schedule-range { gap: 20px; }
-  .schedule-endpoint time { font-size: 17px; gap: 6px; }
-}
-@media (max-width: 420px) {
-  .schedule-range { align-items: flex-start; flex-direction: column; gap: 20px; }
-  .schedule-connector { display: none; }
-}
 
+}
 .set-detail .page-heading { position: relative; }
 .set-detail .page-heading > .button-row { align-self: center; }
 .set-detail .page-heading .el-button:hover:not(:disabled) { box-shadow: 0 3px 10px rgb(32 50 45 / 6%); }
-.schedule-endpoint:first-child { position: relative; padding-left: 16px; }
-.schedule-endpoint:first-child::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 3px; width: 2px; background: var(--el-color-primary-light-5); border-radius: 2px; }
 @media (max-width: 700px) {
   .set-detail .page-heading > .button-row { align-self: flex-start; }
 }

@@ -1,5 +1,5 @@
 import { readVerificationStream, VerificationConnectionError, type VerificationEvent } from './runtimeVerification'
-import type { CreateUserInput, Session, SystemInfo, User, UserStatus, ChallengeSet, EnvironmentManifest, SetResponse, PlayerScores, Ranking, Submission, RuntimeInstance } from './types'
+import type { CreateUserInput, RegistrationInput, RegistrationProfile, Session, SystemInfo, User, UserStatus, ChallengeSet, CompetitionListItem, EnvironmentManifest, SetResponse, PlayerScores, Ranking, Submission, RuntimeInstance } from './types'
 
 const API_BASE = '/api/v1'
 let csrfToken: string | null = null
@@ -231,7 +231,7 @@ export const api = {
   createQuestionType: (name: string, parent_name = '') => request('/admin/question-types', { method: 'POST', body: JSON.stringify({ name, parent_name }) }),
   deleteQuestionType: (name: string) => request(`/admin/question-types/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   questions: () => request<{ items: ChallengeSet[] }>('/admin/questions'),
-  sets: () => request<{ items: ChallengeSet[] }>('/sets'),
+  sets: () => request<{ items: CompetitionListItem[] }>('/sets'),
   set: (id: string) => request<SetResponse>(`/sets/${encodeURIComponent(id)}`),
   saveSet: (set: ChallengeSet, onUploadProgress?: UploadListener) => request<SetResponse>(set.id ? `/admin/sets/${encodeURIComponent(set.id)}` : '/admin/sets', {
     method: set.id ? 'PUT' : 'POST',
@@ -260,11 +260,11 @@ export const api = {
   me: () => request<Session>('/auth/me'),
   login: (username: string, password: string) =>
     request<Session>('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
-  register: (username: string, password: string) =>
-    request<{ user: User }>('/auth/register', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  register: (input: RegistrationInput) =>
+    request<{ user: User }>('/auth/register', { method: 'POST', body: JSON.stringify(input) }),
   logout: () => request<unknown>('/auth/logout', { method: 'POST' }),
   system: () => request<SystemInfo>('/admin/system'),
-  users: () => request<{ items: User[] }>('/admin/users'),
+  users: () => request<{ items: (User & RegistrationProfile)[] }>('/admin/users'),
   createUser: (input: CreateUserInput) =>
     request<unknown>('/admin/users', { method: 'POST', body: JSON.stringify(input) }),
   updateUserRole: (id: User['id'], role: User['role']) =>

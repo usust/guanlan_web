@@ -1,4 +1,5 @@
 import { request } from './api'
+import type { ChallengeSet } from './types'
 import { uploadFileResumable, type UploadProgress } from './packageUpload'
 
 export interface ResourceProblem {
@@ -95,6 +96,10 @@ export interface ResourceVersion {
 
 export const activityKinds = { COMPETITION: '竞赛', PRACTICE: '练习', OTHER: '其他' }
 type ActivityKind = keyof typeof activityKinds
+
+export function canArchiveSet(set: ChallengeSet): boolean {
+  return set.status === 'CLOSED' || (set.status === 'PUBLISHED' && set.ends_at <= Date.now())
+}
 
 export interface ArchivedActivity {
   id: string

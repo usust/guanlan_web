@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { request, errorMessage } from '../api'
 import DockerSettingsForm from '../components/DockerSettingsForm.vue'
 import CatalogFiles from '../components/CatalogFiles.vue'
@@ -11,6 +12,7 @@ import { platform, type PlatformBranding, type PlatformSettings } from '../store
 defineProps<{ section: PlatformSection; title: string }>()
 const settings = ref<PlatformSettings>()
 const loading = ref(false)
+const savingDockerAutoStart = ref(false)
 const error = ref('')
 const paths: Record<string, string> = { settings: '设置目录', database: '数据库文件', packages: '环境包目录', attachments: '附件目录', images: '镜像归档目录', templates: '题目模板目录', runtime: '运行实例目录', logs: '日志目录', temp: '临时文件目录', backups: '备份目录' }
 
@@ -28,6 +30,19 @@ async function saveBranding(branding: PlatformBranding): Promise<PlatformBrandin
   Object.assign(platform, saved)
   if (settings.value) settings.value.branding = saved
   return saved
+}
+
+async function saveDockerAutoStart(enabled: boolean | string | number) {
+  if (!settings.value || typeof enabled !== 'boolean' || savingDockerAutoStart.value) return
+  savingDockerAutoStart.value = true
+  try {
+    const saved = await request<{ docker_auto_start: boolean }>('/admin/platform-settings/docker-auto-start', {
+      method: 'PUT', body: JSON.stringify({ docker_auto_start: enabled }),
+    })
+    settings.value.docker_auto_start = saved.docker_auto_start
+    ElMessage.success('Docker 启动设置已保存')
+  } catch (e) { ElMessage.error(errorMessage(e)) }
+  finally { savingDockerAutoStart.value = false }
 }
 
 onMounted(load)
@@ -56,6 +71,12 @@ onMounted(load)
             <el-descriptions-item label="监听地址（listen）">{{ settings.listen || '由部署程序提供' }}</el-descriptions-item>
             <el-descriptions-item label="允许的来源（allowed_origin）">{{ settings.allowed_origin || '未设置' }}</el-descriptions-item>
             <el-descriptions-item label="安全 Cookie（secure_cookie）">{{ settings.secure_cookie ? '已启用（仅 HTTPS）' : '未启用' }}</el-descriptions-item>
+            <el-descriptions-item v-if="typeof settings.docker_auto_start === 'boolean'" label="随后端自动启动 Docker">
+              <div class="docker-start-setting">
+                <el-switch :model-value="settings.docker_auto_start" :loading="savingDockerAutoStart" aria-label="随后端自动启动 Docker" inline-prompt active-text="开" inactive-text="关" @change="saveDockerAutoStart" />
+                <span>切换后自动保存，下次启动后端时生效。</span>
+              </div>
+            </el-descriptions-item>
             <el-descriptions-item label="Docker 地址（docker_endpoint）"><span class="platform-path">{{ settings.docker_endpoint || '运行时默认地址' }}</span></el-descriptions-item>
             <el-descriptions-item label="环境访问主机（runtime_public_host）">{{ settings.runtime_public_host || '自动识别后端地址' }}</el-descriptions-item>
             <el-descriptions-item label="最低保留磁盘空间（min_free_bytes）">{{ (settings.min_free_bytes / 1024 / 1024).toLocaleString() }} MiB</el-descriptions-item>
@@ -69,4 +90,5 @@ onMounted(load)
 
 <style scoped>
 .platform-section { min-height: 100px; }
+.docker-start-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 </style>

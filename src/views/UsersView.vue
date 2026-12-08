@@ -3,11 +3,12 @@ import { nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { api, errorMessage } from '../api'
+import { usernameFormatRule, usernameHint } from '../accountValidation'
 import { useAuthStore } from '../stores/auth'
-import { roleLabels, type Role, type CreateUserInput, type User } from '../types'
+import { roleLabels, type Role, type CreateUserInput, type RegistrationProfile, type User } from '../types'
 
 const auth = useAuthStore()
-const users = ref<User[]>([])
+const users = ref<(User & RegistrationProfile)[]>([])
 const loading = ref(false)
 const error = ref('')
 const changingId = ref<User['id'] | null>(null)
@@ -17,7 +18,7 @@ const createError = ref('')
 const formRef = ref<FormInstance>()
 const form = reactive<CreateUserInput>({ username: '', display_name: '', password: '', role: 'PLAYER' })
 const rules: FormRules = {
-  username: [{ required: true, whitespace: true, message: '请输入用户名', trigger: 'blur' }],
+  username: [{ required: true, whitespace: true, message: '请输入用户名', trigger: 'blur' }, usernameFormatRule],
   display_name: [{ required: true, whitespace: true, message: '请输入显示名称', trigger: 'blur' }],
   password: [{ required: true, message: '请输入初始密码', trigger: 'blur' }],
   role: [{ required: true, message: '请选择角色', trigger: 'change' }],
@@ -119,6 +120,8 @@ onMounted(load)
       <el-table v-loading="loading" :data="users" row-key="id" :aria-busy="loading" empty-text="暂无用户" table-layout="auto">
         <el-table-column prop="username" label="用户名" min-width="150" />
         <el-table-column prop="display_name" label="显示名称" min-width="150" />
+        <el-table-column prop="real_name" label="姓名" min-width="100" show-overflow-tooltip><template #default="{ row }">{{ row.real_name || '—' }}</template></el-table-column>
+        <el-table-column prop="organization" label="所属单位" min-width="160" show-overflow-tooltip><template #default="{ row }">{{ row.organization || '—' }}</template></el-table-column>
         <el-table-column label="角色" min-width="140">
           <template #header><el-tooltip content="测试员成绩不计入排行榜和解题统计" placement="top" :trigger="['hover', 'focus']"><span tabindex="0" class="field-help">角色</span></el-tooltip></template>
           <template #default="{ row }">
@@ -134,7 +137,7 @@ onMounted(load)
     <el-dialog v-model="dialogOpen" title="新建用户" width="480px" class="user-dialog" :close-on-click-modal="false" :close-on-press-escape="!creating" :show-close="!creating" :before-close="beforeClose" @closed="form.password = ''">
       <el-alert v-if="createError" :title="createError" type="error" :closable="false" show-icon class="form-alert" />
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" :disabled="creating" @submit.prevent="create">
-        <el-form-item label="用户名" prop="username"><el-input v-model="form.username" autocomplete="off" placeholder="请输入用户名" /></el-form-item>
+        <el-form-item label="用户名" prop="username"><el-input v-model="form.username" autocomplete="off" :placeholder="usernameHint" /></el-form-item>
         <el-form-item label="显示名称" prop="display_name"><el-input v-model="form.display_name" autocomplete="off" placeholder="请输入显示名称" /></el-form-item>
         <el-form-item label="初始密码" prop="password"><el-input v-model="form.password" type="password" show-password autocomplete="new-password" placeholder="请设置初始密码" /></el-form-item>
         <el-form-item label="角色" prop="role"><el-select v-model="form.role" class="full-width"><el-option v-for="(label, role) in roleLabels" :key="role" :label="label" :value="role" /></el-select></el-form-item>
