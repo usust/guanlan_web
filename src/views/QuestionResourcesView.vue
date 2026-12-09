@@ -47,7 +47,7 @@ const types = ref<QuestionTypeEntry[]>([])
 const points = ref<KnowledgePoint[]>([])
 const maxLocations = 20
 const emptyForm = (): ResourceInput => ({
-  title: '', version_label: '', description: '', locations: [''], category: '', difficulty: '',
+  title: '', version_label: '1.0.0', description: '', locations: [''], category: '', difficulty: '',
   version: 0, change_note: '', config: resourceConfig(),
 })
 const form = ref<ResourceInput>(emptyForm())
@@ -363,6 +363,15 @@ async function changeDeleted(item: QuestionResource) {
                     </el-form-item>
                   </div>
                 </section>
+                <section class="editor-card">
+                  <h3><el-icon><Timer /></el-icon>版本信息</h3>
+                  <el-descriptions :column="1" size="small">
+                    <el-descriptions-item label="当前版本号">{{ (creating ? form.version_label : details?.item.version_label) || '—' }}</el-descriptions-item>
+                    <el-descriptions-item label="版本信息"><span class="catalog-text">{{ form.config.version_description || '—' }}</span></el-descriptions-item>
+                    <el-descriptions-item label="版本历史记录">{{ form.config.version_history.length }} 条</el-descriptions-item>
+                  </el-descriptions>
+                  <el-button text type="primary" @click="activeTab = 'version'">编辑版本信息</el-button>
+                </section>
               </template>
               <el-descriptions v-else-if="details" class="resource-readonly-details" :column="1" border>
                 <el-descriptions-item v-if="form.config.author" label="出题人或团队">{{ form.config.author }}</el-descriptions-item>
@@ -409,9 +418,19 @@ async function changeDeleted(item: QuestionResource) {
               <template #label><el-icon><Timer /></el-icon>{{ creating ? '版本信息' : '版本记录' }}</template>
               <section class="editor-card">
                 <h3><el-icon><Timer /></el-icon>版本信息</h3>
-                <el-form-item v-if="showForm" label="版本"><el-input v-model="form.version_label" maxlength="120" clearable placeholder="例如 1.2.0 或 2026 决赛版" /></el-form-item>
-                <p v-else-if="details" class="resource-current-version">当前版本 {{ details.item.version_label || '—' }}</p>
-                <el-form-item v-if="showForm || details?.item.config" label="配置版本说明"><el-input v-model="form.config.version_description" type="textarea" :rows="2" /></el-form-item>
+                <el-form-item v-if="showForm" label="当前版本号"><el-input v-model="form.version_label" maxlength="120" clearable placeholder="例如 1.2.0 或 2026 决赛版" /></el-form-item>
+                <p v-else-if="details" class="resource-current-version">当前版本号 {{ details.item.version_label || '—' }}</p>
+                <el-form-item v-if="showForm || details?.item.config" label="版本信息"><el-input v-model="form.config.version_description" type="textarea" :rows="2" /></el-form-item>
+                <el-form-item label="版本历史记录">
+                  <div class="resource-locations">
+                    <div v-for="(_, index) in form.config.version_history" :key="index" class="resource-location-row">
+                      <el-input v-model="form.config.version_history[index]" type="textarea" :autosize="{ minRows: 1, maxRows: 5 }" :aria-label="`版本历史记录 ${index + 1}`" placeholder="例如 1.0.0 初版发布" />
+                      <el-button v-if="showForm" text type="danger" :aria-label="`移除版本历史记录 ${index + 1}`" @click="form.config.version_history.splice(index, 1)">移除</el-button>
+                    </div>
+                    <span v-if="!form.config.version_history.length">暂无版本历史记录</span>
+                    <el-button v-if="showForm" text type="primary" :disabled="form.config.version_history.length >= 100" @click="form.config.version_history.push('')">添加历史记录</el-button>
+                  </div>
+                </el-form-item>
                 <template v-if="showForm && !creating">
                   <el-form-item label="修订说明"><el-input v-model="form.change_note" type="textarea" :rows="2" /></el-form-item>
                   <div class="resource-version-actions">

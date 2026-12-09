@@ -23,6 +23,7 @@ export interface ResourceConfig {
   problems: ResourceProblem[]
   writeup: { file: string; test_files: string[]; note: string }
   version_description: string
+  version_history: string[]
 }
 
 export const emptyResourceProblem = (): ResourceProblem => ({
@@ -42,6 +43,7 @@ export function resourceConfig(config?: ResourceConfig): ResourceConfig {
     })),
     writeup: { file: config?.writeup.file ?? '', test_files: config?.writeup.test_files ?? [], note: config?.writeup.note ?? '' },
     version_description: config?.version_description ?? '',
+    version_history: [...(config?.version_history ?? [])],
   }
 }
 

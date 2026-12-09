@@ -10,7 +10,8 @@ general:
   author: null
   tags: []
   version: "1.0.0"
-  version_description: ""
+  version_info: ""
+  version_history: [] # 每条记录为一段文字，例如 ["1.0.0 初版发布"]
   background_description: |-
     在这里填写背景描述。
   scenario_description: |-
